@@ -4,7 +4,7 @@ import { BsBuilding as Building, BsSpeedometer2 as Speedometer2, BsCreditCard as
 import DashboardTab from "@/components/dashboard-tab";
 import CardsTab from "@/components/cards-tab";
 import BranchesTab from "@/components/branches-tab";
-import StaffTab from "@/components/staff-tab";
+import StaffEquityTab from "@/components/staff-equity-tab";
 import CashflowTab from "@/components/cashflow-tab";
 import AdminTab from "@/components/admin-tab";
 
@@ -20,7 +20,7 @@ export default function HomePage() {
     { id: "dashboard", label: "Bảng điều khiển", icon: Speedometer2, component: DashboardTab },
     { id: "cards", label: "Thẻ & Ưu đãi", icon: CreditCard, component: CardsTab },
     { id: "branches", label: "Chi nhánh & KPI", icon: Building, component: BranchesTab },
-    { id: "staff", label: "Nhân sự & Cổ phần", icon: People, component: StaffTab },
+    { id: "staff", label: "Nhân sự & Cổ phần", icon: People, component: StaffEquityTab },
     { id: "cashflow", label: "Dòng tiền", icon: CashStack, component: CashflowTab },
     { id: "admin", label: "Quản trị hệ thống", icon: Gear, component: AdminTab, adminOnly: true },
   ];

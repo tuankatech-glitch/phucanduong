@@ -55,6 +55,8 @@ export const staff = pgTable("staff", {
   position: text("position").notNull(),
   branchId: varchar("branch_id").references(() => branches.id),
   equityPercentage: decimal("equity_percentage", { precision: 5, scale: 2 }).default("0"),
+  shares: integer("shares").default(0), // Number of shares owned
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const transactions = pgTable("transactions", {
@@ -90,6 +92,9 @@ export const staffKpis = pgTable("staff_kpis", {
   cardSales: integer("card_sales").default(0), // Number of cards sold by staff
   customerRetention: decimal("customer_retention", { precision: 5, scale: 2 }).default("0"), // Retention rate %
   totalPoints: decimal("total_points", { precision: 8, scale: 2 }).default("0"), // KPI points earned
+  score: decimal("score", { precision: 5, scale: 2 }).default("0"), // KPI score percentage
+  targetRevenue: decimal("target_revenue", { precision: 15, scale: 2 }).default("0"), // Target revenue for period
+  bonusAmount: decimal("bonus_amount", { precision: 15, scale: 2 }).default("0"), // Bonus earned
   slotsEarned: integer("slots_earned").default(0), // Number of slots (1 slot = 50 shares)
   sharesAwarded: decimal("shares_awarded", { precision: 15, scale: 2 }).default("0"), // Total shares from this period
   profitShareAmount: decimal("profit_share_amount", { precision: 15, scale: 2 }).default("0"), // 49% profit share
@@ -103,6 +108,7 @@ export const referrals = pgTable("referrals", {
   referrerId: varchar("referrer_id").references(() => users.id), // Staff member who made referral
   referredUserId: varchar("referred_user_id").references(() => users.id), // User who was referred
   referralCode: text("referral_code").notNull().unique(), // Unique referral link code
+  customerName: text("customer_name"), // Name of the referred customer
   firstTransactionId: varchar("first_transaction_id").references(() => transactions.id), // First transaction by referred user
   contributionValue: decimal("contribution_value", { precision: 15, scale: 2 }).default("0"), // Value of first transaction
   commissionRate: decimal("commission_rate", { precision: 5, scale: 2 }).default("8.0"), // 8% commission
