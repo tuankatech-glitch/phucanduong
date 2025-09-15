@@ -146,6 +146,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const transactionData = insertTransactionSchema.parse(req.body);
       const transaction = await storage.createTransaction(transactionData);
+      
+      // AUTOMATION: Automatically process referral commissions for income transactions
+      const { referralCode } = req.body;
+      if (referralCode && transaction.type === "income") {
+        try {
+          const referral = await storage.processFirstTransaction(referralCode, transaction.id);
+          if (referral) {
+            console.log(`✅ Automatically processed referral commission for code: ${referralCode}, transaction: ${transaction.id}`);
+          }
+        } catch (referralError) {
+          // Log referral processing errors but don't fail the transaction
+          console.error(`⚠️ Referral processing failed for code ${referralCode}:`, referralError instanceof Error ? referralError.message : 'Unknown error');
+        }
+      }
+      
       res.status(201).json(transaction);
     } catch (error) {
       res.status(400).json({ message: "Invalid transaction data" });
@@ -683,6 +698,85 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ referralId, commission });
     } catch (error) {
       res.status(500).json({ message: "Failed to calculate referral commission" });
+    }
+  });
+
+  // Process first transaction for referral - SECURED: No client-controlled amounts
+  app.post("/api/referrals/process-transaction", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { referralCode, transactionId } = req.body;
+      
+      if (!referralCode || !transactionId) {
+        return res.status(400).json({ 
+          message: "Missing required fields: referralCode, transactionId" 
+        });
+      }
+      
+      const referral = await storage.processFirstTransaction(referralCode, transactionId);
+      if (!referral) {
+        return res.status(404).json({ message: "Referral code not found" });
+      }
+      
+      res.json(referral);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Failed to process first transaction";
+      res.status(400).json({ message: errorMessage });
+    }
+  });
+
+  // Mark commission as paid - SECURED: Admin/Finance only
+  app.post("/api/referrals/:referralId/mark-paid", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    // AUTHORIZATION: Only admin and finance roles can process payments
+    const user = req.user as any;
+    if (!user || (user.role !== 'admin' && user.role !== 'finance')) {
+      return res.status(403).json({ message: "Access denied. Only admin and finance users can process commission payments." });
+    }
+    
+    try {
+      const { referralId } = req.params;
+      const { paidAmount } = req.body;
+      
+      if (typeof paidAmount !== 'number' || paidAmount <= 0) {
+        return res.status(400).json({ message: "Invalid paid amount" });
+      }
+      
+      const referral = await storage.markCommissionPaid(referralId, paidAmount);
+      if (!referral) {
+        return res.status(404).json({ message: "Referral not found" });
+      }
+      
+      res.json(referral);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Failed to mark commission as paid";
+      res.status(400).json({ message: errorMessage });
+    }
+  });
+
+  // Process all commission payments for a referrer - SECURED: Admin/Finance only
+  app.post("/api/referrals/process-payments/:referrerId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    // AUTHORIZATION: Only admin and finance roles can process payments
+    const user = req.user as any;
+    if (!user || (user.role !== 'admin' && user.role !== 'finance')) {
+      return res.status(403).json({ message: "Access denied. Only admin and finance users can process commission payments." });
+    }
+    
+    try {
+      const { referrerId } = req.params;
+      const totalPaid = await storage.processCommissionPayments(referrerId);
+      
+      res.json({ 
+        referrerId,
+        totalPaid,
+        message: `Successfully processed commission payments totaling ${totalPaid.toLocaleString('vi-VN')} VND`
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Failed to process commission payments";
+      res.status(500).json({ message: errorMessage });
     }
   });
 

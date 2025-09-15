@@ -87,6 +87,9 @@ export interface IStorage {
   updateReferral(id: string, referral: Partial<InsertReferral>): Promise<Referral | undefined>;
   generateReferralCode(staffId: string): Promise<string>;
   calculateReferralCommission(referralId: string): Promise<number>;
+  processFirstTransaction(referralCode: string, transactionId: string): Promise<Referral | undefined>;
+  markCommissionPaid(referralId: string, paidAmount: number): Promise<Referral | undefined>;
+  processCommissionPayments(referrerId: string): Promise<number>;
   
   // Session store
   sessionStore: SessionStore;
@@ -708,6 +711,92 @@ export class MemStorage implements IStorage {
     const commissionRate = parseFloat(referral.commissionRate || "8.0") / 100;
     
     return Math.round(contributionValue * commissionRate);
+  }
+
+  async processFirstTransaction(referralCode: string, transactionId: string): Promise<Referral | undefined> {
+    const referral = await this.getReferralByCode(referralCode);
+    if (!referral) return undefined;
+    
+    // Only process if this is the first transaction (no existing first transaction)
+    if (referral.firstTransactionId) return referral;
+    
+    // SECURITY: Derive contributionValue from actual stored transaction
+    const transaction = await this.getTransaction(transactionId);
+    if (!transaction) {
+      throw new Error("Transaction not found - invalid transactionId");
+    }
+    
+    // Validate this is a qualifying transaction (income only)
+    if (transaction.type !== "income") {
+      throw new Error("Only income transactions qualify for referral commissions");
+    }
+    
+    const contributionValue = parseFloat(transaction.amount);
+    const commissionRate = parseFloat(referral.commissionRate || "8.0") / 100;
+    const commissionAmount = Math.round(contributionValue * commissionRate);
+    
+    const updatedReferral = await this.updateReferral(referral.id, {
+      firstTransactionId: transactionId,
+      contributionValue: contributionValue.toString(),
+      commissionAmount: commissionAmount.toString(),
+      status: "completed"
+    });
+    
+    return updatedReferral;
+  }
+
+  async markCommissionPaid(referralId: string, paidAmount: number): Promise<Referral | undefined> {
+    const referral = this.referrals.get(referralId);
+    if (!referral) return undefined;
+    
+    const currentPaid = parseFloat(referral.commissionPaid || "0");
+    const commissionAmount = parseFloat(referral.commissionAmount || "0");
+    const remainingAmount = commissionAmount - currentPaid;
+    
+    // SECURITY: Prevent overpayment
+    if (paidAmount > remainingAmount) {
+      throw new Error(`Cannot pay ${paidAmount.toLocaleString('vi-VN')} VND. Only ${remainingAmount.toLocaleString('vi-VN')} VND remaining.`);
+    }
+    
+    if (paidAmount <= 0) {
+      throw new Error("Payment amount must be greater than 0");
+    }
+    
+    const newTotalPaid = currentPaid + paidAmount;
+    
+    // BUSINESS LOGIC: Update status when fully paid
+    let newStatus = referral.status;
+    if (newTotalPaid >= commissionAmount) {
+      newStatus = "paid";
+    }
+    
+    const updatedReferral = { 
+      ...referral, 
+      commissionPaid: newTotalPaid.toString(),
+      status: newStatus,
+      paidDate: new Date()
+    };
+    
+    this.referrals.set(referralId, updatedReferral);
+    return updatedReferral;
+  }
+
+  async processCommissionPayments(referrerId: string): Promise<number> {
+    const referrals = await this.getReferralsByReferrer(referrerId);
+    let totalPaid = 0;
+    
+    for (const referral of referrals) {
+      const commissionAmount = parseFloat(referral.commissionAmount || "0");
+      const commissionPaid = parseFloat(referral.commissionPaid || "0");
+      const pendingAmount = commissionAmount - commissionPaid;
+      
+      if (pendingAmount > 0 && referral.status === "completed") {
+        await this.markCommissionPaid(referral.id, pendingAmount);
+        totalPaid += pendingAmount;
+      }
+    }
+    
+    return totalPaid;
   }
 }
 

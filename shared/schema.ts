@@ -66,6 +66,7 @@ export const transactions = pgTable("transactions", {
   description: text("description").notNull(),
   branchId: varchar("branch_id").references(() => branches.id),
   cardId: varchar("card_id").references(() => cards.id),
+  referralCode: text("referral_code"), // Optional referral code for commission processing
   date: timestamp("date").defaultNow(),
 });
 
