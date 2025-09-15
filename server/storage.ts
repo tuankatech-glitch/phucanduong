@@ -36,6 +36,23 @@ async function hashPassword(password: string) {
   return `${buf.toString("hex")}.${salt}`;
 }
 
+// Monetary utility functions to ensure consistent integer VND handling
+function toIntegerVnd(amountString: string): number {
+  return Math.floor(parseFloat(amountString || "0"));
+}
+
+function fromIntegerVnd(amountInteger: number): string {
+  return Math.floor(amountInteger).toString();
+}
+
+function validatePercentageConfig(value: string): number {
+  const num = parseFloat(value);
+  if (isNaN(num) || num < 0 || num > 100) {
+    throw new Error(`Invalid percentage config: ${value}. Must be between 0-100.`);
+  }
+  return num / 100;
+}
+
 type SessionStore = session.Store & {
   get: (sid: string, callback: (err: any, session?: session.SessionData | null) => void) => void;
   set: (sid: string, session: session.SessionData, callback?: (err?: any) => void) => void;
@@ -239,26 +256,33 @@ export class MemStorage implements IStorage {
   }
 
   private async initializeSampleData() {
-    // Create default admin user
-    const hashedPassword = await hashPassword('admin123');
+    // Initialize system updater for configurations
+    let systemUpdater = 'system';
     
-    const defaultAdmin: User = {
-      id: 'admin-default-001',
-      name: 'Admin',
-      email: 'admin@phuan.com',
-      password: hashedPassword,
-      role: 'admin',
-      status: 'active',
-      refCode: null,
-      businessTier: null,
-      investmentAmount: '0',
-      totalShares: '0',
-      maxoutReached: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    this.users.set(defaultAdmin.id, defaultAdmin);
-    console.log('✅ Created default admin user: admin@phuan.com / admin123');
+    // Create default admin user (only in development)
+    if (process.env.NODE_ENV === 'development') {
+      const adminPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'admin123';
+      const hashedPassword = await hashPassword(adminPassword);
+      
+      const defaultAdmin: User = {
+        id: 'admin-default-001',
+        name: 'Admin',
+        email: 'admin@phuan.com',
+        password: hashedPassword,
+        role: 'admin',
+        status: 'active',
+        refCode: null,
+        businessTier: null,
+        investmentAmount: '0',
+        totalShares: '0',
+        maxoutReached: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      this.users.set(defaultAdmin.id, defaultAdmin);
+      systemUpdater = defaultAdmin.id; // Use admin ID as updater in DEV
+      console.log('✅ Created default admin user: admin@phuan.com (DEV mode)');
+    }
 
     // Create sample branches
     const branch1 = await this.createBranch({
@@ -522,13 +546,683 @@ export class MemStorage implements IStorage {
     await this.updateStaffMember(staff4.id, { updatedAt: new Date(Date.now() - 259200000) }); // 3 days ago
 
     // Initialize default system configurations
-    await this.updateSystemConfig("maxout_limit_percentage", "210", "Maximum payout limit as percentage of card price", defaultAdmin.id);
-    await this.updateSystemConfig("kpi_threshold_points", "50", "Minimum KPI points required per quarter for shares", defaultAdmin.id);
-    await this.updateSystemConfig("profit_share_rate", "49", "Percentage of quarterly profit distributed to shareholders", defaultAdmin.id);
-    await this.updateSystemConfig("withdrawal_minimum", "5000000", "Minimum withdrawal amount in VND", defaultAdmin.id);
-    await this.updateSystemConfig("withdrawal_tax_rate", "10", "Tax rate percentage for withdrawals over 10M VND", defaultAdmin.id);
-    await this.updateSystemConfig("referral_commission_rate", "8", "Referral commission rate percentage", defaultAdmin.id);
-    await this.updateSystemConfig("shares_per_slot", "50", "Number of shares awarded per slot", defaultAdmin.id);
+    await this.updateSystemConfig("maxout_limit_percentage", "210", "Maximum payout limit as percentage of card price", systemUpdater);
+    await this.updateSystemConfig("kpi_threshold_points", "50", "Minimum KPI points required per quarter for shares", systemUpdater);
+    await this.updateSystemConfig("profit_share_rate", "49", "Percentage of quarterly profit distributed to shareholders", systemUpdater);
+    await this.updateSystemConfig("withdrawal_minimum", "5000000", "Minimum withdrawal amount in VND", systemUpdater);
+    await this.updateSystemConfig("withdrawal_tax_rate", "10", "Tax rate percentage for withdrawals over 10M VND", systemUpdater);
+    await this.updateSystemConfig("corporate_tax_rate", "20", "Corporate tax rate percentage on gross profit", systemUpdater);
+    await this.updateSystemConfig("referral_commission_rate", "8", "Referral commission rate percentage", systemUpdater);
+    await this.updateSystemConfig("shares_per_slot", "50", "Number of shares awarded per slot", systemUpdater);
+    
+    // Initialize business tier configs
+    await this.createBusinessTierConfig({
+      tierName: 'founder',
+      minInvestmentAmount: '245000000',
+      shareMultiplier: '1.0',
+      maxShares: null,
+      description: 'Founder tier - unlimited shares for investments ≥245M VND',
+      benefits: 'Unlimited shares, highest profit sharing percentage, voting rights',
+    });
+
+    await this.createBusinessTierConfig({
+      tierName: 'angel',
+      minInvestmentAmount: '100000000', 
+      shareMultiplier: '1.0',
+      maxShares: null,
+      description: 'Angel tier - 1M VND = 1 share with 5x payout maxout',
+      benefits: '5x investment payout cap, maxout protection, priority support',
+    });
+
+    await this.createBusinessTierConfig({
+      tierName: 'branch',
+      minInvestmentAmount: '0',
+      shareMultiplier: '1.0', 
+      maxShares: '200',
+      description: 'Branch tier - maximum 200 shares based on KPI performance',
+      benefits: 'KPI-based share allocation up to 200 shares, branch management access',
+    });
+
+    await this.createBusinessTierConfig({
+      tierName: 'customer',
+      minInvestmentAmount: '0',
+      shareMultiplier: '1.0',
+      maxShares: null,
+      description: 'Card Customer - 1M VND = 1 share with 210% card price maxout',
+      benefits: '210% card price payout cap, 5% VIP support, card-based benefits',
+    });
+
+    await this.createBusinessTierConfig({
+      tierName: 'staff',
+      minInvestmentAmount: '0',
+      shareMultiplier: '1.0',
+      maxShares: null,
+      description: 'Staff - 50 points = 50 shares per quarter',
+      benefits: 'Performance-based shares, quarterly rewards, internal access',
+    });
+
+    await this.createBusinessTierConfig({
+      tierName: 'affiliate',
+      minInvestmentAmount: '0',
+      shareMultiplier: '0.0',
+      maxShares: '0',
+      description: 'Affiliate - 8% commission on referrals, no shares',
+      benefits: '8% referral commission, no shares allocation',
+    });
+  }
+
+  // User balance operations
+  async getUserBalance(userId: string): Promise<UserBalance | undefined> {
+    return this.userBalances.get(userId);
+  }
+
+  async createUserBalance(balance: InsertUserBalance): Promise<UserBalance> {
+    const userBalance: UserBalance = {
+      ...balance,
+      createdAt: balance.createdAt || new Date(),
+      updatedAt: balance.updatedAt || new Date(),
+    };
+    this.userBalances.set(balance.userId, userBalance);
+    return userBalance;
+  }
+
+  async updateUserBalance(userId: string, balance: Partial<InsertUserBalance>): Promise<UserBalance | undefined> {
+    const existingBalance = this.userBalances.get(userId);
+    if (!existingBalance) return undefined;
+
+    const updatedBalance = { ...existingBalance, ...balance, updatedAt: new Date() };
+    this.userBalances.set(userId, updatedBalance);
+    return updatedBalance;
+  }
+
+  async addToUserBalance(userId: string, amountVnd: number, description: string): Promise<UserBalance> {
+    // Ensure we work with integer VND to avoid floating point errors
+    const amountInteger = Math.floor(amountVnd);
+    
+    let balance = await this.getUserBalance(userId);
+    
+    if (!balance) {
+      // Create new balance if it doesn't exist
+      balance = await this.createUserBalance({
+        userId,
+        availableBalance: amountInteger.toString(),
+        totalShares: "0",
+        maxoutReached: false,
+        description,
+      });
+    } else {
+      // Update existing balance using integer arithmetic
+      const currentBalance = Math.floor(parseFloat(balance.availableBalance || "0"));
+      const newBalance = currentBalance + amountInteger;
+      balance = await this.updateUserBalance(userId, {
+        availableBalance: newBalance.toString(),
+        description,
+      });
+    }
+    
+    return balance!;
+  }
+
+  // Deposit request operations
+  async getDepositRequests(): Promise<DepositRequest[]> {
+    return Array.from(this.depositRequests.values());
+  }
+
+  async getDepositRequest(id: string): Promise<DepositRequest | undefined> {
+    return this.depositRequests.get(id);
+  }
+
+  async getUserDepositRequests(userId: string): Promise<DepositRequest[]> {
+    return Array.from(this.depositRequests.values()).filter(
+      request => request.userId === userId
+    );
+  }
+
+  async createDepositRequest(request: InsertDepositRequest): Promise<DepositRequest> {
+    const id = randomUUID();
+    const depositRequest: DepositRequest = {
+      ...request,
+      id,
+      status: request.status || 'pending',
+      createdAt: request.createdAt || new Date(),
+      updatedAt: request.updatedAt || new Date(),
+    };
+    this.depositRequests.set(id, depositRequest);
+    return depositRequest;
+  }
+
+  async approveDepositRequest(requestId: string, approvedBy: string): Promise<DepositRequest | undefined> {
+    const request = this.depositRequests.get(requestId);
+    if (!request) return undefined;
+
+    const updatedRequest = {
+      ...request,
+      status: 'approved' as const,
+      approvedBy,
+      approvedAt: new Date(),
+      updatedAt: new Date(),
+    };
+    this.depositRequests.set(requestId, updatedRequest);
+
+    // Process the approved deposit - add to balance and update user tier/shares
+    const user = await this.getUser(request.userId);
+    if (user && request.amount) {
+      const amount = parseFloat(request.amount);
+      
+      // Add to user balance
+      await this.addToUserBalance(request.userId, amount, `Approved deposit request: ${request.businessTier}`);
+      
+      // Update user business tier and shares
+      if (request.businessTier) {
+        await this.upgradeUserBusinessTier(request.userId, request.businessTier, amount);
+      }
+
+      // Create shares history record
+      const shareAmount = await this.calculateUserShares(request.userId, amount);
+      await this.createUserSharesHistory({
+        userId: request.userId,
+        changeAmount: shareAmount.toString(),
+        changeType: 'deposit',
+        description: `Deposit approved: ${request.businessTier} tier`,
+        transactionId: requestId,
+      });
+    }
+
+    return updatedRequest;
+  }
+
+  async rejectDepositRequest(requestId: string, approvedBy: string, reason: string): Promise<DepositRequest | undefined> {
+    const request = this.depositRequests.get(requestId);
+    if (!request) return undefined;
+
+    const updatedRequest = {
+      ...request,
+      status: 'rejected' as const,
+      approvedBy,
+      approvedAt: new Date(),
+      notes: reason,
+      updatedAt: new Date(),
+    };
+    this.depositRequests.set(requestId, updatedRequest);
+    return updatedRequest;
+  }
+
+  // User shares history operations
+  async getUserSharesHistory(userId: string): Promise<UserSharesHistory[]> {
+    return Array.from(this.userSharesHistory.values()).filter(
+      history => history.userId === userId
+    );
+  }
+
+  async createUserSharesHistory(history: InsertUserSharesHistory): Promise<UserSharesHistory> {
+    const id = randomUUID();
+    const sharesHistory: UserSharesHistory = {
+      ...history,
+      id,
+      timestamp: history.timestamp || new Date(),
+    };
+    this.userSharesHistory.set(id, sharesHistory);
+    return sharesHistory;
+  }
+
+  // Business tier config operations
+  async getBusinessTierConfigs(): Promise<BusinessTierConfig[]> {
+    return Array.from(this.businessTierConfigs.values());
+  }
+
+  async getBusinessTierConfig(tierName: string): Promise<BusinessTierConfig | undefined> {
+    return this.businessTierConfigs.get(tierName);
+  }
+
+  async createBusinessTierConfig(config: InsertBusinessTierConfig): Promise<BusinessTierConfig> {
+    const businessTierConfig: BusinessTierConfig = {
+      ...config,
+      createdAt: config.createdAt || new Date(),
+      updatedAt: config.updatedAt || new Date(),
+    };
+    this.businessTierConfigs.set(config.tierName, businessTierConfig);
+    return businessTierConfig;
+  }
+
+  async updateBusinessTierConfig(tierName: string, config: Partial<InsertBusinessTierConfig>): Promise<BusinessTierConfig | undefined> {
+    const existingConfig = this.businessTierConfigs.get(tierName);
+    if (!existingConfig) return undefined;
+
+    const updatedConfig = { ...existingConfig, ...config, updatedAt: new Date() };
+    this.businessTierConfigs.set(tierName, updatedConfig);
+    return updatedConfig;
+  }
+
+  // Business tier operations
+  async upgradeUserBusinessTier(userId: string, newTier: string, investmentAmount: number): Promise<User | undefined> {
+    const user = await this.getUser(userId);
+    if (!user) return undefined;
+
+    const tierConfig = await this.getBusinessTierConfig(newTier);
+    if (!tierConfig) return undefined;
+
+    // Calculate shares based on tier rules (1M VND = 1 share base)
+    const shareAmount = await this.calculateUserShares(userId, investmentAmount);
+
+    const updatedUser = await this.updateUser(userId, {
+      businessTier: newTier,
+      investmentAmount: investmentAmount.toString(),
+      totalShares: shareAmount.toString(),
+    });
+
+    // Update user balance with shares
+    await this.updateUserBalance(userId, {
+      totalShares: shareAmount.toString(),
+    });
+
+    return updatedUser;
+  }
+
+  async calculateUserShares(userId: string, amountVnd: number): Promise<number> {
+    const user = await this.getUser(userId);
+    if (!user) return 0;
+
+    const tierConfig = user.businessTier ? await this.getBusinessTierConfig(user.businessTier) : null;
+    
+    // Convert to integer VND to avoid floating point errors
+    const amountInteger = Math.floor(amountVnd);
+    
+    // Base calculation: 1M VND = 1 share (consistent across all tiers except affiliates)
+    const baseShares = Math.floor(amountInteger / 1000000);
+    
+    // Apply tier-specific share multiplier (most are 1.0)
+    const multiplier = tierConfig ? parseFloat(tierConfig.shareMultiplier) : 1.0;
+    const calculatedShares = Math.floor(baseShares * multiplier);
+
+    // Affiliates get no shares
+    if (user.businessTier === 'affiliate') {
+      return 0;
+    }
+
+    // Check max shares limit for specific tiers (e.g., branches have 200 max shares)
+    if (tierConfig?.maxShares) {
+      const maxShares = parseFloat(tierConfig.maxShares);
+      const currentShares = parseFloat(user.totalShares || "0");
+      const availableShares = Math.max(0, maxShares - currentShares);
+      const finalShares = Math.min(calculatedShares, availableShares);
+      
+      // Update maxoutReached if user hits their share limit
+      if (currentShares + finalShares >= maxShares) {
+        await this.updateUser(userId, { maxoutReached: true });
+      }
+      
+      return finalShares;
+    }
+
+    return calculatedShares;
+  }
+
+  async updateUserShares(userId: string, shareAmount: number, description: string, transactionType: string): Promise<void> {
+    const user = await this.getUser(userId);
+    if (!user) return;
+
+    const currentShares = parseFloat(user.totalShares || "0");
+    const newTotalShares = currentShares + shareAmount;
+
+    await this.updateUser(userId, {
+      totalShares: newTotalShares.toString(),
+    });
+
+    await this.updateUserBalance(userId, {
+      totalShares: newTotalShares.toString(),
+    });
+
+    // Record the change in history
+    await this.createUserSharesHistory({
+      userId,
+      changeAmount: shareAmount.toString(),
+      changeType: transactionType as any,
+      description,
+    });
+  }
+
+  // Centralized cumulative payout computation including ALL payout sources
+  private async calculateCumulativePayouts(userId: string): Promise<number> {
+    // Profit sharing distributions
+    const profitDistributions = Array.from(this.profitDistributions.values()).filter(pd => pd.userId === userId);
+    const totalProfitPayouts = profitDistributions.reduce((sum, pd) => toIntegerVnd(pd.distributionAmount), 0);
+    
+    // Approved withdrawals
+    const approvedWithdrawals = Array.from(this.transactions.values()).filter(t => 
+      t.userId === userId && t.type === 'withdrawal' && t.status === 'approved'
+    );
+    const totalWithdrawals = approvedWithdrawals.reduce((sum, t) => toIntegerVnd(t.amount), 0);
+    
+    // Referral commissions (paid out commissions from referrals table)
+    const referralCommissions = Array.from(this.referrals.values()).filter(r => r.referrerId === userId);
+    const totalCommissions = referralCommissions.reduce((sum, r) => toIntegerVnd(r.commissionPaid || "0"), 0);
+    
+    // VIP support payouts (5% support for customer tier)
+    const vipSupports = Array.from(this.transactions.values()).filter(t =>
+      t.userId === userId && (t.type === 'vip_support' || t.description?.includes('VIP support')) && t.status === 'approved'
+    );
+    const totalVipSupport = vipSupports.reduce((sum, t) => toIntegerVnd(t.amount), 0);
+    
+    // KPI bonuses and other bonuses
+    const bonuses = Array.from(this.transactions.values()).filter(t =>
+      t.userId === userId && (t.type === 'kpi_bonus' || t.type === 'bonus') && t.status === 'approved'
+    );
+    const totalBonuses = bonuses.reduce((sum, t) => toIntegerVnd(t.amount), 0);
+
+    return totalProfitPayouts + totalWithdrawals + totalCommissions + totalVipSupport + totalBonuses;
+  }
+
+  async checkMaxoutLimit(userId: string): Promise<{ reached: boolean; limit: number; current: number }> {
+    const user = await this.getUser(userId);
+    if (!user) return { reached: false, limit: 0, current: 0 };
+
+    // Get total cumulative payouts from all sources
+    const totalCumulativePayouts = await this.calculateCumulativePayouts(userId);
+
+    // Customer tier: 210% of total card prices owned
+    if (user.businessTier === 'customer') {
+      // Calculate total card prices for this customer
+      const userCards = Array.from(this.cards.values()).filter(card => card.ownerId === userId);
+      const totalCardValue = userCards.reduce((sum, card) => toIntegerVnd(card.price), 0);
+      
+      const maxoutLimit = Math.floor(totalCardValue * 2.1); // 210% of card prices
+      
+      return {
+        reached: totalCumulativePayouts >= maxoutLimit,
+        limit: maxoutLimit,
+        current: totalCumulativePayouts,
+      };
+    }
+
+    // Angel tier: 5x investment amount
+    if (user.businessTier === 'angel') {
+      const investmentAmount = toIntegerVnd(user.investmentAmount || "0");
+      const maxoutLimit = investmentAmount * 5; // 5x investment
+      
+      return {
+        reached: totalCumulativePayouts >= maxoutLimit,
+        limit: maxoutLimit,
+        current: totalCumulativePayouts,
+      };
+    }
+
+    // Branch, Staff, and Founders have no payout limits
+    return { reached: false, limit: 0, current: totalCumulativePayouts };
+  }
+
+  // QR check-in operations
+  async createQrCheckin(checkin: { cardId: string; sessionType: string; notes?: string }): Promise<void> {
+    const card = await this.getCard(checkin.cardId);
+    if (!card) return;
+
+    // Create transaction record for QR check-in
+    await this.createTransaction({
+      userId: card.ownerId || "",
+      amount: "0",
+      type: "qr_checkin",
+      description: `QR Check-in: ${checkin.sessionType} ${checkin.notes || ""}`,
+      status: "approved",
+      approvedBy: "system",
+    });
+
+    // Update card's last check-in time
+    await this.updateCard(checkin.cardId, {
+      lastCheckIn: new Date(),
+    });
+
+    // Decrement remaining sessions for certain session types
+    if (checkin.sessionType === 'premium_session') {
+      await this.updateCardSessions(checkin.cardId, 1);
+    }
+  }
+
+  async updateCardSessions(cardId: string, decrement: number): Promise<Card | undefined> {
+    const card = await this.getCard(cardId);
+    if (!card) return undefined;
+
+    const currentSessions = card.remainingSessions || 0;
+    const newSessions = Math.max(0, currentSessions - decrement);
+
+    return await this.updateCard(cardId, {
+      remainingSessions: newSessions,
+    });
+  }
+
+  // Enhanced withdrawal operations
+  async createWithdrawalRequest(userId: string, amount: number, description: string): Promise<Transaction> {
+    const tax = this.calculateWithdrawalTax(amount);
+    const netAmount = amount - tax;
+
+    const transaction = await this.createTransaction({
+      userId,
+      amount: amount.toString(),
+      type: "withdrawal",
+      description: `${description} (Tax: ${tax} VND, Net: ${netAmount} VND)`,
+      status: "pending",
+      taxAmount: tax.toString(),
+    });
+
+    // Deduct from user balance (pending approval)
+    const balance = await this.getUserBalance(userId);
+    if (balance) {
+      const currentBalance = parseFloat(balance.availableBalance);
+      await this.updateUserBalance(userId, {
+        availableBalance: (currentBalance - amount).toString(),
+        description: `Withdrawal request: ${description}`,
+      });
+    }
+
+    return transaction;
+  }
+
+  async validateWithdrawalBalance(userId: string, amount: number): Promise<{ valid: boolean; availableBalance: number }> {
+    const balance = await this.getUserBalance(userId);
+    if (!balance) return { valid: false, availableBalance: 0 };
+
+    const availableBalance = parseFloat(balance.availableBalance || "0");
+    const withdrawalMinimum = 5000000; // 5M VND minimum
+
+    return {
+      valid: availableBalance >= amount && amount >= withdrawalMinimum,
+      availableBalance,
+    };
+  }
+
+  // Quarterly profit sharing with maxout
+  async processQuarterlyProfitSharingWithMaxout(period: string, grossProfitValue: string, respectMaxout: boolean): Promise<ProfitSharing> {
+    const grossProfit = parseFloat(grossProfitValue);
+    
+    // Calculate corporate tax and net profit after tax
+    const corporateTaxConfig = await this.getSystemConfig("corporate_tax_rate");
+    const corporateTaxRate = corporateTaxConfig ? parseFloat(corporateTaxConfig.configValue) / 100 : 0.20; // Default 20%
+    
+    const corporateTax = grossProfit * corporateTaxRate;
+    const netProfitAfterTax = grossProfit - corporateTax;
+    
+    // 49% of net profit after corporate tax goes to shareholders
+    const shareableProfit = netProfitAfterTax * 0.49;
+
+    // Get all users with shares (excluding affiliates who don't get shares)
+    const usersWithShares = Array.from(this.users.values()).filter(user => 
+      parseFloat(user.totalShares || "0") > 0 && user.businessTier !== 'affiliate'
+    );
+
+    const totalShares = usersWithShares.reduce((sum, user) => 
+      sum + parseFloat(user.totalShares || "0"), 0
+    );
+
+    // Create profit sharing record
+    const profitSharing = await this.createProfitSharing({
+      period,
+      totalProfit: netProfitAfterTax.toString(),
+      distributableAmount: shareableProfit.toString(), 
+      totalShares: totalShares.toString(),
+      status: "processing",
+      approvedBy: "system",
+    });
+
+    // Process individual distributions with redistribution for maxout cases
+    let totalDistributed = 0;
+    const distributions: Array<{user: any, shares: number, originalPortion: number, finalAmount: number, maxoutApplied: boolean}> = [];
+    
+    // First pass: Calculate initial distributions and track maxout cases
+    for (const user of usersWithShares) {
+      const userShares = parseFloat(user.totalShares || "0");
+      const userPortion = totalShares > 0 ? (userShares / totalShares) * shareableProfit : 0;
+      
+      let finalAmount = userPortion;
+      let maxoutApplied = false;
+
+      // Apply maxout check if enabled
+      if (respectMaxout) {
+        const maxoutCheck = await this.checkMaxoutLimit(user.id);
+        if (maxoutCheck.reached) {
+          // Calculate remaining capacity before hitting maxout
+          const remainingCapacity = Math.max(0, maxoutCheck.limit - maxoutCheck.current);
+          finalAmount = Math.min(userPortion, remainingCapacity);
+          maxoutApplied = finalAmount < userPortion;
+        }
+      }
+
+      distributions.push({
+        user, 
+        shares: userShares,
+        originalPortion: userPortion,
+        finalAmount,
+        maxoutApplied
+      });
+      
+      totalDistributed += finalAmount;
+    }
+
+    // Iterative redistribution of remaining funds to maximize 49% distribution
+    let remainingPool = shareableProfit - totalDistributed;
+    let redistributionRounds = 0;
+    const maxRedistributionRounds = 10; // Prevent infinite loops
+
+    while (remainingPool > 1 && redistributionRounds < maxRedistributionRounds) {
+      redistributionRounds++;
+      
+      // Find users who can still receive more (not maxed out)
+      const eligibleDistributions = [];
+      for (const dist of distributions) {
+        if (respectMaxout) {
+          const maxoutCheck = await this.checkMaxoutLimit(dist.user.id);
+          const usedCapacity = maxoutCheck.current;
+          const remainingCapacity = Math.max(0, maxoutCheck.limit - usedCapacity - Math.floor(dist.finalAmount));
+          
+          if (remainingCapacity > 0 || !maxoutCheck.reached) {
+            eligibleDistributions.push({ ...dist, remainingCapacity });
+          }
+        } else {
+          eligibleDistributions.push({ ...dist, remainingCapacity: Infinity });
+        }
+      }
+
+      if (eligibleDistributions.length === 0) {
+        break; // No one can receive more funds
+      }
+
+      // Calculate shares for eligible users
+      const totalEligibleShares = eligibleDistributions.reduce((sum, d) => sum + d.shares, 0);
+      
+      let roundDistributed = 0;
+      for (const eligibleDist of eligibleDistributions) {
+        const shareRatio = eligibleDist.shares / totalEligibleShares;
+        const allocation = Math.floor(shareRatio * remainingPool);
+        
+        let actualAllocation = allocation;
+        if (respectMaxout && isFinite(eligibleDist.remainingCapacity)) {
+          actualAllocation = Math.min(allocation, eligibleDist.remainingCapacity);
+        }
+
+        // Find and update the original distribution
+        const originalDist = distributions.find(d => d.user.id === eligibleDist.user.id);
+        if (originalDist && actualAllocation > 0) {
+          originalDist.finalAmount += actualAllocation;
+          roundDistributed += actualAllocation;
+        }
+      }
+
+      remainingPool -= roundDistributed;
+      
+      // If we distributed very little this round, break to avoid infinite loops
+      if (roundDistributed < Math.min(10, remainingPool * 0.01)) {
+        break;
+      }
+    }
+
+    // Handle final remainder with proper treasury booking
+    const finalRemainder = Math.floor(remainingPool);
+    if (finalRemainder > 0) {
+      // Create a treasury rollover transaction for the undistributed remainder
+      await this.createTransaction({
+        userId: 'system',
+        amount: fromIntegerVnd(finalRemainder),
+        type: 'treasury_rollover',
+        description: `Profit sharing Q${period} remainder: ${finalRemainder} VND after ${redistributionRounds} redistribution rounds`,
+        status: 'approved',
+        approvedBy: 'system',
+      });
+
+      // Record audit log for transparency
+      await this.createAuditLog({
+        userId: 'system',
+        action: 'profit_sharing_remainder',
+        entityType: 'profit_sharing',
+        entityId: profitSharing.id,
+        details: `Undistributed remainder: ${finalRemainder} VND booked to treasury rollover after ${redistributionRounds} rounds`,
+      });
+    }
+
+    // Calculate final distribution total for reconciliation
+    const finalDistributionTotal = distributions.reduce((sum, dist) => sum + Math.floor(dist.finalAmount), 0);
+    const totalAccountedFor = finalDistributionTotal + finalRemainder;
+    
+    // Ensure 49% pool is fully accounted for (distributions + remainder = shareableProfit)
+    const reconciliationDifference = Math.floor(shareableProfit) - totalAccountedFor;
+    if (Math.abs(reconciliationDifference) > 1) {
+      await this.createAuditLog({
+        userId: 'system',
+        action: 'profit_sharing_reconciliation_error',
+        entityType: 'profit_sharing', 
+        entityId: profitSharing.id,
+        details: `RECONCILIATION ERROR: Expected ${Math.floor(shareableProfit)} VND, accounted ${totalAccountedFor} VND, difference: ${reconciliationDifference} VND`,
+      });
+    }
+
+    // Third pass: Create distribution records and update balances
+    for (const dist of distributions) {
+      const integerAmount = Math.floor(dist.finalAmount);
+      
+      // Create distribution record
+      await this.createProfitDistribution({
+        profitSharingId: profitSharing.id,
+        userId: dist.user.id,
+        shareAmount: dist.shares.toString(),
+        distributionAmount: integerAmount.toString(),
+        maxoutApplied: dist.maxoutApplied,
+        status: "approved",
+      });
+
+      // Add to user balance (only if amount > 0)
+      if (integerAmount > 0) {
+        await this.addToUserBalance(dist.user.id, integerAmount, 
+          `Quarterly profit sharing Q${period}: ${dist.shares} shares (${dist.maxoutApplied ? 'maxout applied' : 'full amount'})`
+        );
+        
+        // Update maxoutReached status if user hit their limit
+        if (dist.maxoutApplied) {
+          await this.updateUser(dist.user.id, { maxoutReached: true });
+        }
+      }
+    }
+
+    // Update profit sharing status to completed
+    return await this.updateProfitSharing(profitSharing.id, {
+      status: "completed",
+      processedAt: new Date(),
+    }) || profitSharing;
   }
 
   // User operations
