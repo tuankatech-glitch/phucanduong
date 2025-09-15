@@ -17,12 +17,12 @@ export default function HomePage() {
   };
 
   const tabs = [
-    { id: "dashboard", label: "Dashboard", icon: Speedometer2, component: DashboardTab },
-    { id: "cards", label: "Cards & Benefits", icon: CreditCard, component: CardsTab },
-    { id: "branches", label: "Branches & KPI", icon: Building, component: BranchesTab },
-    { id: "staff", label: "Staff & Equity", icon: People, component: StaffTab },
-    { id: "cashflow", label: "Cash Flow", icon: CashStack, component: CashflowTab },
-    { id: "admin", label: "System Admin", icon: Gear, component: AdminTab, adminOnly: true },
+    { id: "dashboard", label: "Bảng điều khiển", icon: Speedometer2, component: DashboardTab },
+    { id: "cards", label: "Thẻ & Ưu đãi", icon: CreditCard, component: CardsTab },
+    { id: "branches", label: "Chi nhánh & KPI", icon: Building, component: BranchesTab },
+    { id: "staff", label: "Nhân sự & Cổ phần", icon: People, component: StaffTab },
+    { id: "cashflow", label: "Dòng tiền", icon: CashStack, component: CashflowTab },
+    { id: "admin", label: "Quản trị hệ thống", icon: Gear, component: AdminTab, adminOnly: true },
   ];
 
   const visibleTabs = tabs.filter(tab => !tab.adminOnly || user?.role === "admin");

@@ -112,7 +112,7 @@ export default function BranchesTab() {
                     </div>
                     <div className="text-end">
                       <div className="fw-bold text-success" data-testid={`branch-revenue-${branch.id}`}>
-                        ₫{parseFloat(branch.monthlyRevenue || "0").toLocaleString('vi-VN')}
+                        {parseFloat(branch.monthlyRevenue || "0").toLocaleString('vi-VN')}₫
                       </div>
                       <small className="text-muted">Doanh thu tháng</small>
                     </div>

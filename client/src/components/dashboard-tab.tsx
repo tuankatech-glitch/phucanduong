@@ -100,7 +100,7 @@ export default function DashboardTab() {
       <div className="row">
         <div className="col-12 col-md-6 col-lg-3">
           <div className="metric-card">
-            <div className="metric-value" data-testid="metric-revenue">₫{metrics?.totalRevenue || "0"}</div>
+            <div className="metric-value" data-testid="metric-revenue">{metrics?.totalRevenue || "0"}₫</div>
             <div className="metric-label">Doanh thu tháng</div>
           </div>
         </div>
@@ -161,7 +161,7 @@ export default function DashboardTab() {
                   <i className="bi bi-cash-stack text-white"></i>
                 </div>
                 <div>
-                  <div className="fw-semibold">Giao dịch ₫150,000</div>
+                  <div className="fw-semibold">Giao dịch 150,000₫</div>
                   <small className="text-muted">5 phút trước</small>
                 </div>
               </div>

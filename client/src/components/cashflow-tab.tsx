@@ -136,7 +136,7 @@ export default function CashflowTab() {
                     className={`fw-bold ${transaction.type === "income" ? "text-success" : "text-danger"}`}
                     data-testid={`transaction-amount-${transaction.id}`}
                   >
-                    {transaction.type === "income" ? "+" : "-"}₫{formatAmount(transaction.amount)}
+                    {transaction.type === "income" ? "+" : "-"}{formatAmount(transaction.amount)}₫
                   </div>
                 </div>
               ))}
