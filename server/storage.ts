@@ -64,6 +64,14 @@ export interface IStorage {
   getKpis(): Promise<Kpi[]>;
   createKpi(kpi: InsertKpi): Promise<Kpi>;
   
+  // KPI operations
+  getKpis(): Promise<Kpi[]>;
+  getKpisByBranch(branchId: string): Promise<Kpi[]>;
+  getKpisByPeriod(period: string, periodValue: string): Promise<Kpi[]>;
+  createKpi(kpi: InsertKpi): Promise<Kpi>;
+  updateKpi(id: string, kpi: Partial<InsertKpi>): Promise<Kpi | undefined>;
+  calculateBranchKpi(branchId: string, period: string, periodValue: string): Promise<number>;
+  
   // Session store
   sessionStore: SessionStore;
 }
@@ -98,6 +106,7 @@ export class MemStorage implements IStorage {
     
     const defaultAdmin: User = {
       id: 'admin-default-001',
+      name: 'Admin',
       email: 'admin@phuan.com',
       password: hashedPassword,
       role: 'admin',
@@ -172,6 +181,33 @@ export class MemStorage implements IStorage {
       description: "Chi phí vận hành",
       branchId: branch1.id,
       cardId: null
+    });
+
+    // Create sample KPI data
+    await this.createKpi({
+      branchId: branch1.id,
+      period: "month",
+      periodValue: "2024-11",
+      cardSales: 15,
+      cardSalesRevenue: "450000000", // 450M VND
+      revisitRate: "85.5", // 85.5%
+      deviceRevenue: "120000000", // 120M VND
+      totalRevenue: "570000000",
+      expenses: "200000000",
+      kpiScore: "88.5" // 88.5% KPI score
+    });
+
+    await this.createKpi({
+      branchId: branch2.id,
+      period: "month",
+      periodValue: "2024-11", 
+      cardSales: 8,
+      cardSalesRevenue: "240000000", // 240M VND
+      revisitRate: "65.2", // 65.2% - below target
+      deviceRevenue: "80000000", // 80M VND
+      totalRevenue: "320000000",
+      expenses: "150000000",
+      kpiScore: "68.5" // 68.5% KPI score - below 70% threshold
     });
   }
 
@@ -259,7 +295,9 @@ export class MemStorage implements IStorage {
       ...insertBranch, 
       id,
       monthlyRevenue: insertBranch.monthlyRevenue || "0",
-      staffCount: insertBranch.staffCount || 0
+      staffCount: insertBranch.staffCount || 0,
+      currentKpi: insertBranch.currentKpi || "0",
+      monthlyTarget: insertBranch.monthlyTarget || "0"
     };
     this.branches.set(id, branch);
     return branch;
@@ -340,10 +378,62 @@ export class MemStorage implements IStorage {
     const kpi: Kpi = { 
       ...insertKpi, 
       id,
-      branchId: insertKpi.branchId || null
+      branchId: insertKpi.branchId || null,
+      cardSales: insertKpi.cardSales || 0,
+      cardSalesRevenue: insertKpi.cardSalesRevenue || "0",
+      revisitRate: insertKpi.revisitRate || "0",
+      deviceRevenue: insertKpi.deviceRevenue || "0",
+      totalRevenue: insertKpi.totalRevenue || "0", 
+      expenses: insertKpi.expenses || "0",
+      kpiScore: insertKpi.kpiScore || "0",
+      createdAt: new Date()
     };
     this.kpis.set(id, kpi);
     return kpi;
+  }
+
+  async getKpisByBranch(branchId: string): Promise<Kpi[]> {
+    return Array.from(this.kpis.values()).filter(kpi => kpi.branchId === branchId);
+  }
+
+  async getKpisByPeriod(period: string, periodValue: string): Promise<Kpi[]> {
+    return Array.from(this.kpis.values()).filter(
+      kpi => kpi.period === period && kpi.periodValue === periodValue
+    );
+  }
+
+  async updateKpi(id: string, updateData: Partial<InsertKpi>): Promise<Kpi | undefined> {
+    const kpi = this.kpis.get(id);
+    if (!kpi) {
+      return undefined;
+    }
+    const updatedKpi = { ...kpi, ...updateData };
+    this.kpis.set(id, updatedKpi);
+    return updatedKpi;
+  }
+
+  async calculateBranchKpi(branchId: string, period: string, periodValue: string): Promise<number> {
+    const kpis = await this.getKpisByBranch(branchId);
+    const periodKpis = kpis.filter(kpi => kpi.period === period && kpi.periodValue === periodValue);
+    
+    if (periodKpis.length === 0) {
+      return 0;
+    }
+    
+    // Calculate weighted KPI score based on revenue, revisit rate, and device revenue
+    const totalRevenue = periodKpis.reduce((sum, kpi) => sum + parseFloat(kpi.totalRevenue || "0"), 0);
+    const avgRevisitRate = periodKpis.reduce((sum, kpi) => sum + parseFloat(kpi.revisitRate || "0"), 0) / periodKpis.length;
+    const deviceRevenue = periodKpis.reduce((sum, kpi) => sum + parseFloat(kpi.deviceRevenue || "0"), 0);
+    
+    // Weighted score: 40% revenue performance, 30% revisit rate, 30% device revenue
+    const branch = await this.getBranch(branchId);
+    const target = parseFloat(branch?.monthlyTarget || "1000000"); // Default 1M target
+    
+    const revenueScore = Math.min(100, (totalRevenue / target) * 100);
+    const revisitScore = Math.min(100, avgRevisitRate);
+    const deviceScore = Math.min(100, (deviceRevenue / (target * 0.3)) * 100); // 30% of target for devices
+    
+    return Math.round((revenueScore * 0.4) + (revisitScore * 0.3) + (deviceScore * 0.3));
   }
 }
 

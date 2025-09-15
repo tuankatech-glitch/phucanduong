@@ -308,6 +308,117 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // KPI routes
+  app.get("/api/kpis", async (req, res) => {
+    try {
+      const kpis = await storage.getKpis();
+      res.json(kpis);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch KPIs" });
+    }
+  });
+
+  app.get("/api/kpis/branch/:branchId", async (req, res) => {
+    try {
+      const { branchId } = req.params;
+      const kpis = await storage.getKpisByBranch(branchId);
+      res.json(kpis);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch branch KPIs" });
+    }
+  });
+
+  app.get("/api/kpis/period/:period/:periodValue", async (req, res) => {
+    try {
+      const { period, periodValue } = req.params;
+      const kpis = await storage.getKpisByPeriod(period, periodValue);
+      res.json(kpis);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch period KPIs" });
+    }
+  });
+
+  // Branch performance and ranking
+  app.get("/api/branches/performance", async (req, res) => {
+    try {
+      const { period = "month", periodValue = "2024-11" } = req.query;
+      const branches = await storage.getBranches();
+      const branchPerformance = [];
+      
+      for (const branch of branches) {
+        const kpiScore = await storage.calculateBranchKpi(branch.id, period as string, periodValue as string);
+        const kpis = await storage.getKpisByBranch(branch.id);
+        const currentKpis = kpis.filter(k => k.period === period && k.periodValue === periodValue);
+        
+        branchPerformance.push({
+          ...branch,
+          kpiScore,
+          cardSales: currentKpis.reduce((sum, k) => sum + (k.cardSales || 0), 0),
+          revisitRate: currentKpis.length > 0 ? 
+            currentKpis.reduce((sum, k) => sum + parseFloat(k.revisitRate || "0"), 0) / currentKpis.length : 0,
+          deviceRevenue: currentKpis.reduce((sum, k) => sum + parseFloat(k.deviceRevenue || "0"), 0),
+          totalRevenue: currentKpis.reduce((sum, k) => sum + parseFloat(k.totalRevenue || "0"), 0),
+          isUnderperforming: kpiScore < 70
+        });
+      }
+      
+      // Sort by KPI score descending for ranking
+      branchPerformance.sort((a, b) => b.kpiScore - a.kpiScore);
+      
+      res.json(branchPerformance);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch branch performance" });
+    }
+  });
+
+  // KPI alerts for underperforming branches
+  app.get("/api/kpis/alerts", async (req, res) => {
+    try {
+      const { period = "month", periodValue = "2024-11" } = req.query;
+      const branches = await storage.getBranches();
+      const alerts = [];
+      
+      for (const branch of branches) {
+        const kpiScore = await storage.calculateBranchKpi(branch.id, period as string, periodValue as string);
+        
+        if (kpiScore < 70) {
+          alerts.push({
+            type: "danger",
+            severity: kpiScore < 50 ? "critical" : "high",
+            message: `Chi nhánh ${branch.name} có KPI thấp (${kpiScore}%)`,
+            branchId: branch.id,
+            branchName: branch.name,
+            kpiScore: kpiScore
+          });
+        } else if (kpiScore < 80) {
+          alerts.push({
+            type: "warning",
+            severity: "medium",
+            message: `Chi nhánh ${branch.name} cần cải thiện KPI (${kpiScore}%)`,
+            branchId: branch.id,
+            branchName: branch.name,
+            kpiScore: kpiScore
+          });
+        }
+      }
+      
+      res.json(alerts);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch KPI alerts" });
+    }
+  });
+
+  // Create new KPI record
+  app.post("/api/kpis", async (req, res) => {
+    try {
+      const kpiData = insertKpiSchema.parse(req.body);
+      const kpi = await storage.createKpi(kpiData);
+      res.status(201).json(kpi);
+    } catch (error) {
+      res.status(400).json({ message: "Invalid KPI data" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
