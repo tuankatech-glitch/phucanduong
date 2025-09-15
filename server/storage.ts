@@ -580,24 +580,66 @@ export class MemStorage implements IStorage {
   async processQuarterlyShares(period: string, periodValue: string): Promise<void> {
     const quarterlyKpis = await this.getStaffKpisByPeriod(period, periodValue);
     
-    for (const staffKpi of quarterlyKpis) {
-      if (staffKpi.isProcessed) continue; // Skip already processed
+    // Group KPIs by staff member
+    const kpisByStaff = new Map<string, StaffKpi[]>();
+    for (const kpi of quarterlyKpis) {
+      if (!kpi.staffId) continue;
+      if (!kpisByStaff.has(kpi.staffId)) {
+        kpisByStaff.set(kpi.staffId, []);
+      }
+      kpisByStaff.get(kpi.staffId)!.push(kpi);
+    }
+    
+    // Process shares for each staff member
+    for (const [staffId, staffKpis] of kpisByStaff) {
+      // Check if any KPI for this staff is already processed
+      const hasProcessedKpi = staffKpis.some(kpi => kpi.isProcessed);
+      if (hasProcessedKpi) continue; // Skip if already processed
       
-      const totalPoints = parseFloat(staffKpi.totalPoints || "0");
+      // Calculate total points for this staff member across all their KPIs for this quarter
+      const totalQuarterlyPoints = await this.calculateStaffKpiPoints(staffId, period, periodValue);
       
       // Calculate slots: ≥50 points = 1 slot (50 shares)
-      const slotsEarned = Math.floor(totalPoints / 50);
+      const slotsEarned = Math.floor(totalQuarterlyPoints / 50);
       const sharesAwarded = slotsEarned * 50;
       
       // Calculate profit share amount (49% of branch profit)
       const profitShareAmount = sharesAwarded * 1000; // Example calculation
       
-      await this.updateStaffKpi(staffKpi.id, {
-        slotsEarned,
-        sharesAwarded: sharesAwarded.toString(),
-        profitShareAmount: profitShareAmount.toString(),
-        isProcessed: true
-      });
+      const now = new Date();
+      
+      // Update all staff KPI records for this quarter to mark as processed
+      for (const staffKpi of staffKpis) {
+        await this.updateStaffKpi(staffKpi.id, {
+          slotsEarned,
+          sharesAwarded: sharesAwarded.toString(),
+          profitShareAmount: profitShareAmount.toString(),
+          isProcessed: true
+        } as Partial<InsertStaffKpi>);
+        
+        // Update the record directly to set processedAt since InsertStaffKpi might not include it
+        const currentKpi = this.staffKpis.get(staffKpi.id);
+        if (currentKpi) {
+          this.staffKpis.set(staffKpi.id, { ...currentKpi, processedAt: now });
+        }
+      }
+      
+      // Update staff member's total shares if shares were awarded
+      if (sharesAwarded > 0) {
+        const staff = this.staff.get(staffId);
+        if (staff) {
+          const currentShares = staff.shares || 0;
+          const newTotalShares = currentShares + sharesAwarded;
+          
+          const updatedStaff = {
+            ...staff,
+            shares: newTotalShares,
+            updatedAt: now
+          };
+          
+          this.staff.set(staffId, updatedStaff);
+        }
+      }
     }
   }
 
