@@ -27,8 +27,9 @@ const formatDate = (dateString: string) => {
 // KPI Performance Component
 const KpiPerformance = () => {
   const [selectedStaff, setSelectedStaff] = useState("");
-  const [selectedPeriod, setSelectedPeriod] = useState("quarter");
+  const [selectedPeriod] = useState("quarter"); // Fixed to quarterly only
   const [selectedPeriodValue, setSelectedPeriodValue] = useState("2024-Q4");
+  const [periodValueError, setPeriodValueError] = useState("");
   
   const { data: staff = [] } = useQuery<Staff[]>({ queryKey: ['/api/staff'] });
   const { data: staffKpis = [] } = useQuery<StaffKpi[]>({ queryKey: ['/api/staff-kpis'] });
@@ -102,31 +103,53 @@ const KpiPerformance = () => {
             </div>
             <div>
               <Label htmlFor="period-select">Kỳ đánh giá</Label>
-              <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-                <SelectTrigger data-testid="select-period">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="month">Tháng</SelectItem>
-                  <SelectItem value="quarter">Quý</SelectItem>
-                  <SelectItem value="year">Năm</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="relative">
+                <Input
+                  value="Quý"
+                  disabled
+                  className="bg-gray-50 cursor-not-allowed"
+                  data-testid="input-period-fixed"
+                />
+                <div className="absolute inset-y-0 right-0 flex items-center pr-3">
+                  <span className="text-xs text-gray-500">Chỉ hỗ trợ quý</span>
+                </div>
+              </div>
             </div>
             <div>
               <Label htmlFor="period-value">Giá trị kỳ</Label>
               <Input
                 value={selectedPeriodValue}
-                onChange={(e) => setSelectedPeriodValue(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setSelectedPeriodValue(value);
+                  // Validate quarterly format
+                  const quarterPattern = /^\d{4}-Q[1-4]$/;
+                  if (value && !quarterPattern.test(value)) {
+                    setPeriodValueError("Định dạng phải là YYYY-Q[1-4] (ví dụ: 2024-Q4)");
+                  } else {
+                    setPeriodValueError("");
+                  }
+                }}
                 placeholder="VD: 2024-Q4"
+                className={periodValueError ? "border-red-500" : ""}
                 data-testid="input-period-value"
               />
+              {periodValueError && (
+                <p className="text-red-500 text-xs mt-1" data-testid="text-period-error">
+                  {periodValueError}
+                </p>
+              )}
+              {!periodValueError && !selectedPeriodValue && (
+                <p className="text-gray-500 text-xs mt-1">
+                  Định dạng: YYYY-Q[1-4] (2024-Q1, 2024-Q2, 2024-Q3, 2024-Q4)
+                </p>
+              )}
             </div>
           </div>
           <div className="flex gap-2">
             <Button 
               onClick={handleCalculateKpi}
-              disabled={!selectedStaff || calculateKpiMutation.isPending}
+              disabled={!selectedStaff || calculateKpiMutation.isPending || !!periodValueError || !selectedPeriodValue}
               data-testid="button-calculate-kpi"
             >
               <Calculator className="h-4 w-4 mr-2" />
@@ -134,7 +157,7 @@ const KpiPerformance = () => {
             </Button>
             <Button 
               onClick={handleProcessQuarterlyShares}
-              disabled={processQuarterlySharesMutation.isPending}
+              disabled={processQuarterlySharesMutation.isPending || !!periodValueError || !selectedPeriodValue}
               variant="outline"
               data-testid="button-process-shares"
             >
@@ -193,44 +216,46 @@ const KpiPerformance = () => {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nhân viên</TableHead>
-                <TableHead>Kỳ</TableHead>
-                <TableHead>Điểm số</TableHead>
-                <TableHead>Chỉ tiêu</TableHead>
-                <TableHead>Thưởng</TableHead>
-                <TableHead>Trạng thái</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {staffKpis.map((kpi: StaffKpi) => (
-                <TableRow key={kpi.id}>
-                  <TableCell data-testid={`text-staff-name-${kpi.id}`}>
-                    {staff.find((s: Staff) => s.id === kpi.staffId)?.name || 'N/A'}
-                  </TableCell>
-                  <TableCell data-testid={`text-period-${kpi.id}`}>
-                    {kpi.period} {kpi.periodValue}
-                  </TableCell>
-                  <TableCell data-testid={`text-score-${kpi.id}`}>
-                    {kpi.score || 0}
-                  </TableCell>
-                  <TableCell data-testid={`text-target-${kpi.id}`}>
-                    {formatCurrency(parseFloat(kpi.targetRevenue || "0"))}
-                  </TableCell>
-                  <TableCell data-testid={`text-bonus-${kpi.id}`}>
-                    {formatCurrency(parseFloat(kpi.bonusAmount || "0"))}
-                  </TableCell>
-                  <TableCell data-testid={`badge-status-${kpi.id}`}>
-                    <Badge variant={parseFloat(kpi.score || "0") >= 50 ? "default" : "secondary"}>
-                      {parseFloat(kpi.score || "0") >= 50 ? "Đạt" : "Chưa đạt"}
-                    </Badge>
-                  </TableCell>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[600px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="whitespace-nowrap">Nhân viên</TableHead>
+                  <TableHead className="whitespace-nowrap">Kỳ</TableHead>
+                  <TableHead className="whitespace-nowrap">Điểm số</TableHead>
+                  <TableHead className="whitespace-nowrap">Chỉ tiêu</TableHead>
+                  <TableHead className="whitespace-nowrap">Thưởng</TableHead>
+                  <TableHead className="whitespace-nowrap">Trạng thái</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {staffKpis.map((kpi: StaffKpi) => (
+                  <TableRow key={kpi.id}>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-staff-name-${kpi.id}`}>
+                      {staff.find((s: Staff) => s.id === kpi.staffId)?.name || 'N/A'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-period-${kpi.id}`}>
+                      {kpi.period} {kpi.periodValue}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-score-${kpi.id}`}>
+                      {kpi.score || 0}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-target-${kpi.id}`}>
+                      {formatCurrency(parseFloat(kpi.targetRevenue || "0"))}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-bonus-${kpi.id}`}>
+                      {formatCurrency(parseFloat(kpi.bonusAmount || "0"))}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`badge-status-${kpi.id}`}>
+                      <Badge variant={parseFloat(kpi.score || "0") >= 50 ? "default" : "secondary"}>
+                        {parseFloat(kpi.score || "0") >= 50 ? "Đạt" : "Chưa đạt"}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </CardContent>
       </Card>
     </div>
@@ -391,50 +416,52 @@ const ReferralManagement = () => {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Mã giới thiệu</TableHead>
-                <TableHead>Người giới thiệu</TableHead>
-                <TableHead>Khách hàng</TableHead>
-                <TableHead>Giá trị đóng góp</TableHead>
-                <TableHead>Hoa hồng</TableHead>
-                <TableHead>Đã trả</TableHead>
-                <TableHead>Trạng thái</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {referrals.map((referral: Referral) => (
-                <TableRow key={referral.id}>
-                  <TableCell data-testid={`text-code-${referral.id}`}>
-                    <code className="bg-gray-100 px-2 py-1 rounded text-xs">
-                      {referral.referralCode}
-                    </code>
-                  </TableCell>
-                  <TableCell data-testid={`text-referrer-${referral.id}`}>
-                    {staff.find((s: Staff) => s.id === referral.referrerId)?.name || 'N/A'}
-                  </TableCell>
-                  <TableCell data-testid={`text-customer-${referral.id}`}>
-                    {referral.customerName || 'N/A'}
-                  </TableCell>
-                  <TableCell data-testid={`text-contribution-${referral.id}`}>
-                    {formatCurrency(parseFloat(referral.contributionValue || "0"))}
-                  </TableCell>
-                  <TableCell data-testid={`text-commission-amount-${referral.id}`}>
-                    {formatCurrency(parseFloat(referral.commissionAmount || "0"))}
-                  </TableCell>
-                  <TableCell data-testid={`text-commission-paid-${referral.id}`}>
-                    {formatCurrency(parseFloat(referral.commissionPaid || "0"))}
-                  </TableCell>
-                  <TableCell data-testid={`badge-referral-status-${referral.id}`}>
-                    <Badge variant={referral.status === "completed" ? "default" : "secondary"}>
-                      {referral.status === "completed" ? "Hoàn thành" : "Đang xử lý"}
-                    </Badge>
-                  </TableCell>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[800px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="whitespace-nowrap">Mã giới thiệu</TableHead>
+                  <TableHead className="whitespace-nowrap">Người giới thiệu</TableHead>
+                  <TableHead className="whitespace-nowrap">Khách hàng</TableHead>
+                  <TableHead className="whitespace-nowrap">Giá trị đóng góp</TableHead>
+                  <TableHead className="whitespace-nowrap">Hoa hồng</TableHead>
+                  <TableHead className="whitespace-nowrap">Đã trả</TableHead>
+                  <TableHead className="whitespace-nowrap">Trạng thái</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {referrals.map((referral: Referral) => (
+                  <TableRow key={referral.id}>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-code-${referral.id}`}>
+                      <code className="bg-gray-100 px-2 py-1 rounded text-xs">
+                        {referral.referralCode}
+                      </code>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-referrer-${referral.id}`}>
+                      {staff.find((s: Staff) => s.id === referral.referrerId)?.name || 'N/A'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-customer-${referral.id}`}>
+                      {referral.customerName || 'N/A'}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-contribution-${referral.id}`}>
+                      {formatCurrency(parseFloat(referral.contributionValue || "0"))}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-commission-amount-${referral.id}`}>
+                      {formatCurrency(parseFloat(referral.commissionAmount || "0"))}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`text-commission-paid-${referral.id}`}>
+                      {formatCurrency(parseFloat(referral.commissionPaid || "0"))}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap" data-testid={`badge-referral-status-${referral.id}`}>
+                      <Badge variant={referral.status === "completed" ? "default" : "secondary"}>
+                        {referral.status === "completed" ? "Hoàn thành" : "Đang xử lý"}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </CardContent>
       </Card>
     </div>
@@ -511,18 +538,19 @@ const ShareManagement = () => {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nhân viên</TableHead>
-                <TableHead>Vị trí</TableHead>
-                <TableHead>Cổ phần</TableHead>
-                <TableHead>Tỷ lệ (%)</TableHead>
-                <TableHead>Giá trị vốn</TableHead>
-                <TableHead>Ngày cập nhật</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+          <div className="overflow-x-auto">
+            <Table className="min-w-[700px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="whitespace-nowrap">Nhân viên</TableHead>
+                  <TableHead className="whitespace-nowrap">Vị trí</TableHead>
+                  <TableHead className="whitespace-nowrap">Cổ phần</TableHead>
+                  <TableHead className="whitespace-nowrap">Tỷ lệ (%)</TableHead>
+                  <TableHead className="whitespace-nowrap">Giá trị vốn</TableHead>
+                  <TableHead className="whitespace-nowrap">Ngày cập nhật</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
               {staff
                 .filter((s: Staff) => (s.shares || 0) > 0)
                 .sort((a: Staff, b: Staff) => (b.shares || 0) - (a.shares || 0))
@@ -533,29 +561,30 @@ const ShareManagement = () => {
                   
                   return (
                     <TableRow key={member.id}>
-                      <TableCell data-testid={`text-member-name-${member.id}`}>
+                      <TableCell className="whitespace-nowrap" data-testid={`text-member-name-${member.id}`}>
                         {member.name}
                       </TableCell>
-                      <TableCell data-testid={`text-member-position-${member.id}`}>
+                      <TableCell className="whitespace-nowrap" data-testid={`text-member-position-${member.id}`}>
                         {member.position}
                       </TableCell>
-                      <TableCell data-testid={`text-member-shares-${member.id}`}>
+                      <TableCell className="whitespace-nowrap" data-testid={`text-member-shares-${member.id}`}>
                         {shares.toLocaleString()}
                       </TableCell>
-                      <TableCell data-testid={`text-member-percentage-${member.id}`}>
+                      <TableCell className="whitespace-nowrap" data-testid={`text-member-percentage-${member.id}`}>
                         {percentage.toFixed(2)}%
                       </TableCell>
-                      <TableCell data-testid={`text-member-equity-${member.id}`}>
+                      <TableCell className="whitespace-nowrap" data-testid={`text-member-equity-${member.id}`}>
                         {formatCurrency(equityValue)}
                       </TableCell>
-                      <TableCell data-testid={`text-member-updated-${member.id}`}>
-                        {member.updatedAt ? formatDate(member.updatedAt.toISOString()) : 'N/A'}
+                      <TableCell className="whitespace-nowrap" data-testid={`text-member-updated-${member.id}`}>
+                        {member.updatedAt ? formatDate(typeof member.updatedAt === 'string' ? member.updatedAt : member.updatedAt.toISOString()) : 'N/A'}
                       </TableCell>
                     </TableRow>
                   );
                 })}
-            </TableBody>
-          </Table>
+              </TableBody>
+            </Table>
+          </div>
         </CardContent>
       </Card>
     </div>

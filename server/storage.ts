@@ -177,21 +177,41 @@ export class MemStorage implements IStorage {
       staffCount: 6
     });
 
-    // Create sample staff
-    await this.createStaffMember({
+    // Create sample staff with meaningful share holdings
+    const staff1 = await this.createStaffMember({
       name: "Nguyễn Văn An",
       email: "nva@phuanduong.com",
-      position: "Quản lý",
+      position: "Quản lý chi nhánh",
       branchId: branch1.id,
-      equityPercentage: "2.5"
+      equityPercentage: "5.2",
+      shares: 250  // 250 shares = 250M VND value
     });
 
-    await this.createStaffMember({
+    const staff2 = await this.createStaffMember({
       name: "Trần Thị Bình",
       email: "ttb@phuanduong.com", 
-      position: "Nhân viên",
+      position: "Trưởng phòng KD",
       branchId: branch2.id,
-      equityPercentage: "1.0"
+      equityPercentage: "3.8",
+      shares: 150  // 150 shares = 150M VND value
+    });
+
+    const staff3 = await this.createStaffMember({
+      name: "Lê Minh Cường",
+      email: "lmc@phuanduong.com", 
+      position: "Chuyên viên cao cấp",
+      branchId: branch1.id,
+      equityPercentage: "2.1",
+      shares: 100  // 100 shares = 100M VND value
+    });
+
+    const staff4 = await this.createStaffMember({
+      name: "Phạm Thu Hoa",
+      email: "pth@phuanduong.com", 
+      position: "Nhân viên kinh doanh",
+      branchId: branch2.id,
+      equityPercentage: "1.2",
+      shares: 50   // 50 shares = 50M VND value
     });
 
     // Create sample cards
@@ -257,64 +277,153 @@ export class MemStorage implements IStorage {
       kpiScore: "68.5" // 68.5% KPI score - below 70% threshold
     });
 
-    // Create sample staff KPIs
-    const staffList = Array.from(this.staff.values());
-    if (staffList.length > 0) {
-      await this.createStaffKpi({
-        staffId: staffList[0].id,
-        period: "quarter",
-        periodValue: "2024-Q4",
-        cardSales: 12,
-        customerRetention: "78.5",
-        totalPoints: "138.5", // 12*5 + 78.5 = 138.5 points
-        slotsEarned: 2, // 138.5 / 50 = 2 slots
-        sharesAwarded: "100", // 2 * 50 shares
-        profitShareAmount: "5000000", // 5M VND profit share
-        isProcessed: false
-      });
+    // Create comprehensive staff KPIs for multiple quarters
+    await this.createStaffKpi({
+      staffId: staff1.id,
+      period: "quarter",
+      periodValue: "2024-Q3",
+      cardSales: 15,
+      customerRetention: "85.2",
+      totalPoints: "160.2", // 15*5 + 85.2 = 160.2 points
+      score: "85.0",
+      slotsEarned: 3, // 160.2 / 50 = 3 slots
+      sharesAwarded: "150", // 3 * 50 shares
+      targetRevenue: "180000000", // 180M VND target
+      bonusAmount: "8500000", // 8.5M VND bonus
+      profitShareAmount: "12000000", // 12M VND profit share
+      isProcessed: true,
+      processedAt: new Date()
+    });
 
-      await this.createStaffKpi({
-        staffId: staffList[1]?.id || staffList[0].id,
-        period: "quarter",
-        periodValue: "2024-Q4",
-        cardSales: 6,
-        customerRetention: "45.2",
-        totalPoints: "75.2", // 6*5 + 45.2 = 75.2 points
-        slotsEarned: 1, // 75.2 / 50 = 1 slot
-        sharesAwarded: "50", // 1 * 50 shares
-        profitShareAmount: "2500000", // 2.5M VND profit share
-        isProcessed: false
-      });
-    }
+    await this.createStaffKpi({
+      staffId: staff1.id,
+      period: "quarter", 
+      periodValue: "2024-Q4",
+      cardSales: 18,
+      customerRetention: "88.7",
+      totalPoints: "178.7", // 18*5 + 88.7 = 178.7 points
+      score: "92.0",
+      slotsEarned: 3, // 178.7 / 50 = 3 slots
+      sharesAwarded: "150", // 3 * 50 shares
+      targetRevenue: "200000000", // 200M VND target
+      bonusAmount: "12000000", // 12M VND bonus
+      profitShareAmount: "15000000", // 15M VND profit share
+      isProcessed: false
+    });
 
-    // Create sample referrals
-    if (staffList.length > 0) {
-      const referralCode1 = await this.generateReferralCode(staffList[0].id);
-      await this.createReferral({
-        referrerId: staffList[0].id,
-        referredUserId: null, // Not yet assigned
-        referralCode: referralCode1,
-        firstTransactionId: null,
-        contributionValue: "25000000", // 25M VND first transaction
-        commissionRate: "8.0",
-        commissionAmount: "2000000", // 8% of 25M = 2M VND
-        commissionPaid: "0",
-        status: "pending"
-      });
+    await this.createStaffKpi({
+      staffId: staff2.id,
+      period: "quarter",
+      periodValue: "2024-Q3",
+      cardSales: 8,
+      customerRetention: "72.3",
+      totalPoints: "112.3", // 8*5 + 72.3 = 112.3 points
+      score: "75.0",
+      slotsEarned: 2, // 112.3 / 50 = 2 slots
+      sharesAwarded: "100", // 2 * 50 shares
+      targetRevenue: "120000000", // 120M VND target
+      bonusAmount: "5500000", // 5.5M VND bonus
+      profitShareAmount: "8000000", // 8M VND profit share
+      isProcessed: true,
+      processedAt: new Date()
+    });
 
-      const referralCode2 = await this.generateReferralCode(staffList[1]?.id || staffList[0].id);
-      await this.createReferral({
-        referrerId: staffList[1]?.id || staffList[0].id,
-        referredUserId: null,
-        referralCode: referralCode2,
-        firstTransactionId: null,
-        contributionValue: "15000000", // 15M VND first transaction
-        commissionRate: "8.0",
-        commissionAmount: "1200000", // 8% of 15M = 1.2M VND
-        commissionPaid: "1200000", // Already paid
-        status: "paid"
-      });
-    }
+    await this.createStaffKpi({
+      staffId: staff2.id,
+      period: "quarter",
+      periodValue: "2024-Q4",
+      cardSales: 10,
+      customerRetention: "78.9",
+      totalPoints: "128.9", // 10*5 + 78.9 = 128.9 points
+      score: "82.0", 
+      slotsEarned: 2, // 128.9 / 50 = 2 slots
+      sharesAwarded: "100", // 2 * 50 shares
+      targetRevenue: "140000000", // 140M VND target
+      bonusAmount: "7200000", // 7.2M VND bonus
+      profitShareAmount: "10000000", // 10M VND profit share
+      isProcessed: false
+    });
+
+    await this.createStaffKpi({
+      staffId: staff3.id,
+      period: "quarter",
+      periodValue: "2024-Q4",
+      cardSales: 12,
+      customerRetention: "65.4",
+      totalPoints: "125.4", // 12*5 + 65.4 = 125.4 points
+      score: "78.5",
+      slotsEarned: 2, // 125.4 / 50 = 2 slots
+      sharesAwarded: "100", // 2 * 50 shares
+      targetRevenue: "100000000", // 100M VND target
+      bonusAmount: "6000000", // 6M VND bonus
+      profitShareAmount: "7500000", // 7.5M VND profit share
+      isProcessed: false
+    });
+
+    await this.createStaffKpi({
+      staffId: staff4.id,
+      period: "quarter",
+      periodValue: "2024-Q4", 
+      cardSales: 6,
+      customerRetention: "42.1",
+      totalPoints: "72.1", // 6*5 + 42.1 = 72.1 points
+      score: "65.0",
+      slotsEarned: 1, // 72.1 / 50 = 1 slot
+      sharesAwarded: "50", // 1 * 50 shares  
+      targetRevenue: "80000000", // 80M VND target
+      bonusAmount: "3200000", // 3.2M VND bonus
+      profitShareAmount: "4000000", // 4M VND profit share
+      isProcessed: false
+    });
+
+    // Create sample referrals with enhanced data
+    const referralCode1 = await this.generateReferralCode(staff1.id);
+    await this.createReferral({
+      referrerId: staff1.id,
+      referredUserId: null, // Not yet assigned
+      referralCode: referralCode1,
+      customerName: "Nguyễn Thanh Long",
+      firstTransactionId: null,
+      contributionValue: "45000000", // 45M VND first transaction
+      commissionRate: "8.0",
+      commissionAmount: "3600000", // 8% of 45M = 3.6M VND
+      commissionPaid: "0",
+      status: "pending"
+    });
+
+    const referralCode2 = await this.generateReferralCode(staff2.id);
+    await this.createReferral({
+      referrerId: staff2.id,
+      referredUserId: null,
+      referralCode: referralCode2,
+      customerName: "Trần Văn Khoa",
+      firstTransactionId: null,
+      contributionValue: "30000000", // 30M VND first transaction
+      commissionRate: "8.0",
+      commissionAmount: "2400000", // 8% of 30M = 2.4M VND
+      commissionPaid: "2400000", // Already paid
+      status: "completed"
+    });
+
+    const referralCode3 = await this.generateReferralCode(staff3.id);
+    await this.createReferral({
+      referrerId: staff3.id,
+      referredUserId: null,
+      referralCode: referralCode3,
+      customerName: "Lê Thị Mai",
+      firstTransactionId: null,
+      contributionValue: "20000000", // 20M VND first transaction
+      commissionRate: "8.0",
+      commissionAmount: "1600000", // 8% of 20M = 1.6M VND
+      commissionPaid: "800000", // Partially paid
+      status: "pending"
+    });
+
+    // Update staff timestamps to show recent activity
+    await this.updateStaffMember(staff1.id, { updatedAt: new Date() });
+    await this.updateStaffMember(staff2.id, { updatedAt: new Date(Date.now() - 86400000) }); // 1 day ago
+    await this.updateStaffMember(staff3.id, { updatedAt: new Date(Date.now() - 172800000) }); // 2 days ago  
+    await this.updateStaffMember(staff4.id, { updatedAt: new Date(Date.now() - 259200000) }); // 3 days ago
   }
 
   // User operations
