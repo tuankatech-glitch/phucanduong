@@ -1,6 +1,6 @@
 # Overview
 
-This is a comprehensive business management application for "Phú An Đường" (appears to be a Vietnamese business), built as a full-stack web application. The system provides a multi-role dashboard for managing cards/benefits, branches with KPIs, staff equity tracking, cash flow monitoring, and system administration. It features role-based access control with support for admin, staff, customer, branch, and shareholder roles.
+This is a comprehensive business management application for "Phúc An Đường" (appears to be a Vietnamese business), built as a full-stack web application. The system provides a multi-role dashboard for managing cards/benefits, branches with KPIs, staff equity tracking, cash flow monitoring, and system administration. It features role-based access control with support for admin, staff, customer, branch, and shareholder roles.
 
 # User Preferences
 

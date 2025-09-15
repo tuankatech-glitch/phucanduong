@@ -61,7 +61,7 @@ export default function AuthPage() {
                     <div className="d-flex align-items-center justify-content-center mb-3">
                       <Building className="me-2" style={{ color: "var(--primary-color)", fontSize: "2rem" }} />
                       <h2 className="fw-bold mb-0" style={{ color: "var(--primary-color)" }}>
-                        Phú An Đường
+                        Phúc An Đường
                       </h2>
                     </div>
                     <p className="text-muted">

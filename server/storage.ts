@@ -6,11 +6,21 @@ import {
   type Transaction, type InsertTransaction,
   type Kpi, type InsertKpi
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { randomUUID, scrypt, randomBytes } from "crypto";
+import { promisify } from "util";
 import session from "express-session";
 import createMemoryStore from "memorystore";
 
 const MemoryStore = createMemoryStore(session);
+
+// Use the same password hashing as auth.ts
+const scryptAsync = promisify(scrypt);
+
+async function hashPassword(password: string) {
+  const salt = randomBytes(16).toString("hex");
+  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `${buf.toString("hex")}.${salt}`;
+}
 
 type SessionStore = session.Store & {
   get: (sid: string, callback: (err: any, session?: session.SessionData | null) => void) => void;
@@ -84,8 +94,7 @@ export class MemStorage implements IStorage {
 
   private async initializeSampleData() {
     // Create default admin user
-    const bcrypt = await import('bcryptjs');
-    const hashedPassword = await bcrypt.default.hash('admin123', 10);
+    const hashedPassword = await hashPassword('admin123');
     
     const defaultAdmin: User = {
       id: 'admin-default-001',

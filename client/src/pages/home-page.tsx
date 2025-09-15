@@ -34,7 +34,7 @@ export default function HomePage() {
         <div className="container-fluid">
           <a className="navbar-brand d-flex align-items-center" href="#" data-testid="navbar-brand">
             <Building className="me-2 text-primary" />
-            <span style={{ color: "var(--primary-color)" }} className="fw-bold">Phú An Đường</span>
+            <span style={{ color: "var(--primary-color)" }} className="fw-bold">Phúc An Đường</span>
           </a>
           <div className="d-flex align-items-center">
             <span className="me-3" data-testid="user-name">{user?.name}</span>
