@@ -25,53 +25,15 @@ import {
   Calendar
 } from "lucide-react";
 import jsPDF from "jspdf";
-
-// Types
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  status: string;
-  refCode?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-interface Transaction {
-  id: string;
-  type: string;
-  amount: string;
-  description: string;
-  status: string;
-  taxAmount?: string;
-  packageId?: string;
-  documentPath?: string;
-  date: string;
-  approvedAt?: string;
-  approvedBy?: string;
-  userId?: string;
-}
-
-interface SystemConfig {
-  id: string;
-  configKey: string;
-  configValue: string;
-  description?: string;
-  updatedBy?: string;
-  updatedAt?: string;
-}
-
-interface AuditLog {
-  id: string;
-  userId?: string;
-  action: string;
-  entityType: string;
-  entityId?: string;
-  oldValue?: string;
-  newValue?: string;
-  createdAt?: string;
-}
+import type { 
+  User, 
+  Transaction, 
+  SystemConfig, 
+  AuditLog,
+  UserRoleUpdate,
+  SystemConfigUpdate,
+  ReportExport
+} from "@shared/schema";
 
 // Utility functions
 const formatCurrency = (amount: string | number) => {
