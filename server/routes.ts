@@ -1204,6 +1204,166 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Admin routes - only accessible to admin users
+  
+  // Get all users (admin only)
+  app.get("/api/admin/users", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    try {
+      const users = await storage.getAllUsers();
+      res.json(users);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch users" });
+    }
+  });
+
+  // Update user role (admin only)
+  app.post("/api/admin/users/:userId/role", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    try {
+      const { userId } = req.params;
+      const { role } = req.body;
+      
+      if (!role || !["admin", "accountant", "branch", "customer", "staff", "shareholder"].includes(role)) {
+        return res.status(400).json({ message: "Invalid role" });
+      }
+      
+      const updatedUser = await storage.updateUserRole(userId, role, user.id);
+      
+      if (!updatedUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      
+      res.json(updatedUser);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update user role" });
+    }
+  });
+
+  // Get pending transactions (admin only)
+  app.get("/api/admin/transactions/pending", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || !["admin", "accountant"].includes(user.role)) {
+      return res.status(403).json({ message: "Admin or accountant access required" });
+    }
+    
+    try {
+      const transactions = await storage.getPendingTransactions();
+      res.json(transactions);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch pending transactions" });
+    }
+  });
+
+  // Get system configurations (admin only)
+  app.get("/api/admin/configs", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    try {
+      const configs = await storage.getSystemConfigs();
+      res.json(configs);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch system configs" });
+    }
+  });
+
+  // Update system configuration (admin only)
+  app.post("/api/admin/configs/:configKey", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    try {
+      const { configKey } = req.params;
+      const { configValue, description } = req.body;
+      
+      if (!configValue) {
+        return res.status(400).json({ message: "Config value is required" });
+      }
+      
+      const config = await storage.updateSystemConfig(configKey, configValue, description, user.id);
+      res.json(config);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update system config" });
+    }
+  });
+
+  // Get audit logs (admin only)
+  app.get("/api/admin/audit-logs", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    try {
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+      const logs = await storage.getAuditLogs(limit);
+      res.json(logs);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch audit logs" });
+    }
+  });
+
+  // Export report data (admin only)
+  app.post("/api/admin/reports/export", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || !["admin", "accountant"].includes(user.role)) {
+      return res.status(403).json({ message: "Admin or accountant access required" });
+    }
+    
+    try {
+      const { reportType, dateFrom, dateTo } = req.body;
+      
+      if (!reportType || !["finance", "tax", "transactions", "users"].includes(reportType)) {
+        return res.status(400).json({ message: "Invalid report type" });
+      }
+      
+      const data = await storage.exportReportData(reportType, dateFrom, dateTo);
+      
+      // Log the export
+      await storage.createAuditLog({
+        userId: user.id,
+        action: "report_export",
+        entityType: "report",
+        entityId: null,
+        oldValue: null,
+        newValue: JSON.stringify({ reportType, dateFrom, dateTo }),
+        ipAddress: req.ip || null,
+        userAgent: req.get("User-Agent") || null,
+      });
+      
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to export report data" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
