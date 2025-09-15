@@ -11,6 +11,10 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   status: text("status").notNull().default("active"), // active, inactive
   refCode: text("ref_code").unique(), // Referral code for tracking
+  businessTier: text("business_tier"), // founder, angel, branch, card_customer, staff, affiliate
+  investmentAmount: decimal("investment_amount", { precision: 15, scale: 2 }).default("0"), // Total investment for tier determination
+  totalShares: decimal("total_shares", { precision: 15, scale: 2 }).default("0"), // Current shares owned
+  maxoutReached: boolean("maxout_reached").default(false), // Whether user reached maxout limit
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -194,6 +198,60 @@ export const auditLogs = pgTable("audit_logs", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// User balances table for withdrawal management
+export const userBalances = pgTable("user_balances", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  balance: decimal("balance", { precision: 15, scale: 2 }).default("0"), // Available withdrawal balance
+  pendingWithdrawal: decimal("pending_withdrawal", { precision: 15, scale: 2 }).default("0"), // Pending withdrawals
+  totalEarned: decimal("total_earned", { precision: 15, scale: 2 }).default("0"), // Total earned from profit sharing
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Deposit requests table for role upgrade flows
+export const depositRequests = pgTable("deposit_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  requestedTier: text("requested_tier").notNull(), // founder, angel, branch, card_customer
+  amount: decimal("amount", { precision: 15, scale: 2 }).notNull(),
+  packageId: varchar("package_id").references(() => investmentPackages.id),
+  proofDocumentPath: text("proof_document_path"), // Upload proof document
+  description: text("description").notNull(),
+  status: text("status").notNull().default("pending"), // pending, approved, rejected
+  rejectionReason: text("rejection_reason"),
+  approvedBy: varchar("approved_by").references(() => users.id),
+  approvedAt: timestamp("approved_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// User shares history for tracking share transactions
+export const userSharesHistory = pgTable("user_shares_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  transactionType: text("transaction_type").notNull(), // investment, profit_share, kpi_bonus, referral_commission
+  shareAmount: decimal("share_amount", { precision: 15, scale: 2 }).notNull(),
+  description: text("description").notNull(),
+  relatedTransactionId: varchar("related_transaction_id").references(() => transactions.id),
+  quarter: text("quarter"), // For KPI-based shares (2024-Q1, 2024-Q2, etc)
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// Business tier configurations
+export const businessTierConfigs = pgTable("business_tier_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tierName: text("tier_name").notNull().unique(), // founder, angel, branch, card_customer, staff, affiliate
+  minInvestment: decimal("min_investment", { precision: 15, scale: 2 }).default("0"),
+  maxoutMultiplier: decimal("maxout_multiplier", { precision: 5, scale: 2 }).default("2.1"), // Default 210%
+  sharesPerMillion: decimal("shares_per_million", { precision: 8, scale: 2 }).default("1.0"), // 1M VND = 1 share
+  commissionRate: decimal("commission_rate", { precision: 5, scale: 2 }).default("0.0"), // For affiliates
+  baseShares: integer("base_shares").default(0), // For branches (200 shares)
+  unlimitedShares: boolean("unlimited_shares").default(false), // For founders
+  kpiRequired: boolean("kpi_required").default(false), // For branches
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -265,6 +323,28 @@ export const insertSystemConfigSchema = createInsertSchema(systemConfigs).omit({
 export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
   id: true,
   createdAt: true,
+});
+
+export const insertUserBalanceSchema = createInsertSchema(userBalances).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export const insertDepositRequestSchema = createInsertSchema(depositRequests).omit({
+  id: true,
+  createdAt: true,
+  approvedAt: true,
+});
+
+export const insertUserSharesHistorySchema = createInsertSchema(userSharesHistory).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertBusinessTierConfigSchema = createInsertSchema(businessTierConfigs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
 });
 
 // Quarterly validation schemas for profit sharing
@@ -358,6 +438,18 @@ export type SystemConfig = typeof systemConfigs.$inferSelect;
 export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
 export type AuditLog = typeof auditLogs.$inferSelect;
 
+export type InsertUserBalance = z.infer<typeof insertUserBalanceSchema>;
+export type UserBalance = typeof userBalances.$inferSelect;
+
+export type InsertDepositRequest = z.infer<typeof insertDepositRequestSchema>;
+export type DepositRequest = typeof depositRequests.$inferSelect;
+
+export type InsertUserSharesHistory = z.infer<typeof insertUserSharesHistorySchema>;
+export type UserSharesHistory = typeof userSharesHistory.$inferSelect;
+
+export type InsertBusinessTierConfig = z.infer<typeof insertBusinessTierConfigSchema>;
+export type BusinessTierConfig = typeof businessTierConfigs.$inferSelect;
+
 // Cash flow validation schemas
 export const cashFlowTransactionSchema = z.object({
   type: z.enum(["deposit", "invest", "withdraw", "share_distribution"]),
@@ -405,6 +497,100 @@ export const reportExportSchema = z.object({
   dateTo: z.string().optional(),
 });
 
+// Business tier upgrade validation schemas
+export const businessTierUpgradeSchema = z.object({
+  requestedTier: z.enum(["founder", "angel", "branch", "card_customer"]),
+  amount: z.number().positive("Investment amount must be positive"),
+  packageId: z.string().uuid("Invalid package ID").optional(),
+  description: z.string().min(1, "Description is required"),
+  proofDocumentPath: z.string().optional(),
+}).refine((data) => {
+  // Business rules validation
+  if (data.requestedTier === "founder" && data.amount < 245000000) {
+    return false;
+  }
+  if (data.requestedTier === "angel" && data.amount < 100000000) {
+    return false;
+  }
+  return true;
+}, {
+  message: "Investment amount does not meet tier requirements"
+});
+
+// QR check-in validation
+export const qrCheckinSchema = z.object({
+  cardId: z.string().uuid("Invalid card ID"),
+  sessionType: z.string().min(1, "Session type is required"),
+  notes: z.string().optional(),
+});
+
+// Enhanced withdrawal with balance checks
+export const enhancedWithdrawalSchema = z.object({
+  amount: z.number().positive("Withdrawal amount must be positive"),
+  description: z.string().min(1, "Description is required"),
+}).refine((data) => {
+  // Minimum withdrawal 5M VND rule
+  return data.amount >= 5000000;
+}, {
+  message: "Minimum withdrawal is 5,000,000 VND"
+});
+
+// Profit sharing with maxout validation
+export const profitShareWithMaxoutSchema = z.object({
+  period: z.literal("quarter"),
+  periodValue: quarterlyPeriodSchema,
+  forceReprocess: z.boolean().optional().default(false),
+  respectMaxout: z.boolean().default(true), // Whether to respect maxout limits
+});
+
+// User profile validation
+export const userProfileUpdateSchema = z.object({
+  name: z.string().min(1, "Name is required").optional(),
+  email: z.string().email("Invalid email format").optional(),
+  businessTier: z.enum(["founder", "angel", "branch", "card_customer", "staff", "affiliate"]).optional(),
+});
+
+// Business tier determination helper
+export const determineBusinessTier = (investmentAmount: number): string => {
+  if (investmentAmount >= 245000000) {
+    return "founder"; // ≥245M VND, unlimited shares
+  } else if (investmentAmount >= 100000000) {
+    return "angel"; // ≥100M VND, x5 maxout
+  } else if (investmentAmount > 0) {
+    return "card_customer"; // Any investment, 210% maxout, 5% support
+  }
+  return "staff"; // Default tier
+};
+
+// Share calculation helper
+export const calculateShares = (amount: number, tier: string): number => {
+  // Base calculation: 1M VND = 1 share
+  const baseShares = amount / 1000000;
+  
+  // Tier-specific multipliers (can be configured)
+  switch (tier) {
+    case "founder":
+      return baseShares; // 1:1 ratio, unlimited
+    case "angel":
+      return baseShares; // 1:1 ratio, but 5x maxout
+    case "branch":
+      return 200; // Fixed 200 shares, KPI-based bonuses
+    case "card_customer":
+      return baseShares; // 1:1 ratio, 210% maxout
+    default:
+      return baseShares;
+  }
+};
+
+// Tax calculation helper
+export const calculateWithdrawalTax = (amount: number): number => {
+  // 10% tax for withdrawals > 10M VND
+  if (amount > 10000000) {
+    return amount * 0.1;
+  }
+  return 0;
+};
+
 // Profit sharing operation types
 export type ProfitSharingValidation = z.infer<typeof profitSharingValidationSchema>;
 export type ProfitSharingProcess = z.infer<typeof profitSharingProcessSchema>;
@@ -415,3 +601,10 @@ export type UserRoleUpdate = z.infer<typeof userRoleUpdateSchema>;
 export type TransactionApproval = z.infer<typeof transactionApprovalSchema>;
 export type SystemConfigUpdate = z.infer<typeof systemConfigUpdateSchema>;
 export type ReportExport = z.infer<typeof reportExportSchema>;
+
+// Business logic operation types
+export type BusinessTierUpgrade = z.infer<typeof businessTierUpgradeSchema>;
+export type QrCheckin = z.infer<typeof qrCheckinSchema>;
+export type EnhancedWithdrawal = z.infer<typeof enhancedWithdrawalSchema>;
+export type ProfitShareWithMaxout = z.infer<typeof profitShareWithMaxoutSchema>;
+export type UserProfileUpdate = z.infer<typeof userProfileUpdateSchema>;
