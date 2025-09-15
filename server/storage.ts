@@ -83,6 +83,20 @@ export class MemStorage implements IStorage {
   }
 
   private async initializeSampleData() {
+    // Create default admin user
+    const bcrypt = await import('bcryptjs');
+    const hashedPassword = await bcrypt.default.hash('admin123', 10);
+    
+    const defaultAdmin: User = {
+      id: 'admin-default-001',
+      email: 'admin@phuan.com',
+      password: hashedPassword,
+      role: 'admin',
+      status: 'active'
+    };
+    this.users.set(defaultAdmin.id, defaultAdmin);
+    console.log('✅ Created default admin user: admin@phuan.com / admin123');
+
     // Create sample branches
     const branch1 = await this.createBranch({
       name: "Chi nhánh Quận 1",
@@ -118,15 +132,19 @@ export class MemStorage implements IStorage {
     // Create sample cards
     await this.createCard({
       cardNumber: "1234-5678-9012-3456",
-      cardType: "VIP Gold",
+      cardType: "Gold",
       customerName: "Nguyễn Văn A",
+      price: "50000000", // 50M VND
+      remainingSessions: 10,
       status: "active"
     });
 
     await this.createCard({
       cardNumber: "1234-5678-9012-7890",
-      cardType: "VIP Silver", 
+      cardType: "Silver", 
       customerName: "Trần Thị B",
+      price: "20000000", // 20M VND
+      remainingSessions: 5,
       status: "active"
     });
 
@@ -190,7 +208,15 @@ export class MemStorage implements IStorage {
       ...insertCard, 
       id,
       issuedDate: new Date(),
-      status: insertCard.status || "active"
+      lastCheckIn: null,
+      status: insertCard.status || "active",
+      ownerId: insertCard.ownerId || null,
+      remainingSessions: insertCard.remainingSessions || 0,
+      shareHistory: insertCard.shareHistory || "",
+      connectionCommission: insertCard.connectionCommission || "8.0",
+      vipSupport: insertCard.vipSupport || "5.0",
+      currentShares: insertCard.currentShares || "0",
+      maxoutLimit: insertCard.maxoutLimit || (parseFloat(insertCard.price) * 2.1).toString()
     };
     this.cards.set(id, card);
     return card;

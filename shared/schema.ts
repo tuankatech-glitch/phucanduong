@@ -15,10 +15,27 @@ export const users = pgTable("users", {
 export const cards = pgTable("cards", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   cardNumber: text("card_number").notNull().unique(),
-  cardType: text("card_type").notNull(), // VIP Gold, VIP Silver, Member
+  cardType: text("card_type").notNull(), // Standard, Silver, Gold, Platinum, Diamond
   customerName: text("customer_name").notNull(),
-  status: text("status").notNull().default("active"), // active, inactive
+  ownerId: varchar("owner_id").references(() => users.id),
+  status: text("status").notNull().default("active"), // active, inactive, shared, near_maxout, stopped
+  price: decimal("price", { precision: 15, scale: 2 }).notNull(), // Card price in VND
+  remainingSessions: integer("remaining_sessions").default(0),
+  shareHistory: text("share_history").default(""), // JSON string of share records
+  connectionCommission: decimal("connection_commission", { precision: 5, scale: 2 }).default("8.0"), // 8%
+  vipSupport: decimal("vip_support", { precision: 5, scale: 2 }).default("5.0"), // 5%
+  currentShares: decimal("current_shares", { precision: 15, scale: 2 }).default("0"), // Current share value
+  maxoutLimit: decimal("maxout_limit", { precision: 15, scale: 2 }).default("0"), // 210% of card price
   issuedDate: timestamp("issued_date").defaultNow(),
+  lastCheckIn: timestamp("last_check_in"),
+});
+
+export const checkIns = pgTable("check_ins", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  cardId: varchar("card_id").references(() => cards.id),
+  checkInDate: timestamp("check_in_date").defaultNow(),
+  sessionType: text("session_type").notNull(), // therapy, consultation, etc
+  notes: text("notes"),
 });
 
 export const branches = pgTable("branches", {
@@ -66,6 +83,12 @@ export const insertUserSchema = createInsertSchema(users).omit({
 export const insertCardSchema = createInsertSchema(cards).omit({
   id: true,
   issuedDate: true,
+  lastCheckIn: true,
+});
+
+export const insertCheckInSchema = createInsertSchema(checkIns).omit({
+  id: true,
+  checkInDate: true,
 });
 
 export const insertBranchSchema = createInsertSchema(branches).omit({
@@ -91,6 +114,9 @@ export type User = typeof users.$inferSelect;
 
 export type InsertCard = z.infer<typeof insertCardSchema>;
 export type Card = typeof cards.$inferSelect;
+
+export type InsertCheckIn = z.infer<typeof insertCheckInSchema>;
+export type CheckIn = typeof checkIns.$inferSelect;
 
 export type InsertBranch = z.infer<typeof insertBranchSchema>;
 export type Branch = typeof branches.$inferSelect;

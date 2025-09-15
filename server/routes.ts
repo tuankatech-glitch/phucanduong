@@ -228,6 +228,86 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Check-in routes
+  app.post("/api/cards/:id/checkin", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { sessionType, notes } = req.body;
+      
+      const card = await storage.getCard(id);
+      if (!card) {
+        return res.status(404).json({ message: "Card not found" });
+      }
+
+      // Update card's remaining sessions and last check-in
+      const updatedCard = await storage.updateCard(id, {
+        remainingSessions: Math.max(0, (card.remainingSessions || 0) - 1)
+      });
+      
+      res.json({ success: true, card: updatedCard, message: "Check-in successful" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to process check-in" });
+    }
+  });
+
+  // Card types and pricing
+  app.get("/api/cards/types", async (req, res) => {
+    try {
+      const cardTypes = [
+        { type: "Standard", price: 2000000, maxSessions: 5 },
+        { type: "Silver", price: 10000000, maxSessions: 15 },
+        { type: "Gold", price: 30000000, maxSessions: 30 },
+        { type: "Platinum", price: 70000000, maxSessions: 50 },
+        { type: "Diamond", price: 100000000, maxSessions: 80 }
+      ];
+      res.json(cardTypes);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch card types" });
+    }
+  });
+
+  // Card benefits analysis
+  app.get("/api/cards/:id/benefits", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const card = await storage.getCard(id);
+      
+      if (!card) {
+        return res.status(404).json({ message: "Card not found" });
+      }
+      
+      const price = parseFloat(card.price);
+      const currentShares = parseFloat(card.currentShares || "0");
+      const maxoutLimit = price * 2.1; // 210% of card value
+      const shareValue = currentShares * 1000000; // 1M VND = 1 share
+      
+      let status = "active";
+      if (shareValue >= maxoutLimit * 0.9) {
+        status = "near_maxout";
+      } else if (shareValue >= maxoutLimit) {
+        status = "stopped";
+      }
+      
+      const benefits = {
+        cardId: id,
+        cardType: card.cardType,
+        price: price,
+        currentShares: currentShares,
+        shareValue: shareValue,
+        maxoutLimit: maxoutLimit,
+        maxoutPercentage: (shareValue / maxoutLimit) * 100,
+        status: status,
+        connectionCommission: parseFloat(card.connectionCommission || "8"),
+        vipSupport: parseFloat(card.vipSupport || "5"),
+        isNearMaxout: shareValue >= maxoutLimit * 0.9
+      };
+      
+      res.json(benefits);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to calculate benefits" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
