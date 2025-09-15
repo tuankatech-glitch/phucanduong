@@ -5,7 +5,7 @@ import DashboardTab from "@/components/dashboard-tab";
 import CardsTab from "@/components/cards-tab";
 import BranchesTab from "@/components/branches-tab";
 import StaffEquityTab from "@/components/staff-equity-tab";
-import CashflowTab from "@/components/cashflow-tab";
+import CashFlowTab from "@/components/cash-flow-tab";
 import AdminTab from "@/components/admin-tab";
 
 export default function HomePage() {
@@ -21,7 +21,7 @@ export default function HomePage() {
     { id: "cards", label: "Thẻ & Ưu đãi", icon: CreditCard, component: CardsTab },
     { id: "branches", label: "Chi nhánh & KPI", icon: Building, component: BranchesTab },
     { id: "staff", label: "Nhân sự & Cổ phần", icon: People, component: StaffEquityTab },
-    { id: "cashflow", label: "Dòng tiền", icon: CashStack, component: CashflowTab },
+    { id: "cashflow", label: "Dòng tiền & Giao dịch", icon: CashStack, component: CashFlowTab },
     { id: "admin", label: "Quản trị hệ thống", icon: Gear, component: AdminTab, adminOnly: true },
   ];
 

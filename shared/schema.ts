@@ -61,13 +61,33 @@ export const staff = pgTable("staff", {
 
 export const transactions = pgTable("transactions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  type: text("type").notNull(), // income, expense
+  type: text("type").notNull(), // income, expense, deposit, invest, withdraw, share_distribution
   amount: decimal("amount", { precision: 15, scale: 2 }).notNull(),
   description: text("description").notNull(),
   branchId: varchar("branch_id").references(() => branches.id),
   cardId: varchar("card_id").references(() => cards.id),
+  userId: varchar("user_id").references(() => users.id), // User who made the transaction
   referralCode: text("referral_code"), // Optional referral code for commission processing
+  status: text("status").notNull().default("pending"), // pending, approved, rejected, completed
+  taxAmount: decimal("tax_amount", { precision: 15, scale: 2 }).default("0"), // Auto-calculated tax (10% for withdrawals >10M)
+  documentPath: text("document_path"), // Path to uploaded document for investments/deposits
+  packageId: text("package_id"), // Investment package identifier
+  approvedBy: varchar("approved_by").references(() => users.id), // Admin who approved
+  approvedAt: timestamp("approved_at"), // Approval timestamp
   date: timestamp("date").defaultNow(),
+});
+
+// Investment packages table
+export const investmentPackages = pgTable("investment_packages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(), // Package name (e.g., "Gói Đầu tư Cơ bản", "Gói VIP")
+  minAmount: decimal("min_amount", { precision: 15, scale: 2 }).notNull(), // Minimum investment amount
+  maxAmount: decimal("max_amount", { precision: 15, scale: 2 }), // Maximum investment amount (optional)
+  description: text("description"), // Package description
+  expectedReturn: decimal("expected_return", { precision: 5, scale: 2 }).default("0"), // Expected annual return %
+  duration: integer("duration").default(12), // Duration in months
+  isActive: boolean("is_active").default(true), // Whether package is available
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const kpis = pgTable("kpis", {
@@ -205,6 +225,11 @@ export const insertProfitDistributionSchema = createInsertSchema(profitDistribut
   paidAt: true,
 });
 
+export const insertInvestmentPackageSchema = createInsertSchema(investmentPackages).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Quarterly validation schemas for profit sharing
 export const quarterlyPeriodSchema = z.string().regex(
   /^\d{4}-Q[1-4]$/,
@@ -286,6 +311,31 @@ export type ProfitSharing = typeof profitSharing.$inferSelect;
 
 export type InsertProfitDistribution = z.infer<typeof insertProfitDistributionSchema>;
 export type ProfitDistribution = typeof profitDistribution.$inferSelect;
+
+export type InsertInvestmentPackage = z.infer<typeof insertInvestmentPackageSchema>;
+export type InvestmentPackage = typeof investmentPackages.$inferSelect;
+
+// Cash flow validation schemas
+export const cashFlowTransactionSchema = z.object({
+  type: z.enum(["deposit", "invest", "withdraw", "share_distribution"]),
+  amount: z.number().positive("Amount must be positive"),
+  description: z.string().min(1, "Description is required"),
+  packageId: z.string().optional(),
+  documentPath: z.string().optional(),
+});
+
+export const withdrawalRequestSchema = z.object({
+  amount: z.number().min(5000000, "Minimum withdrawal is 5,000,000 VND"),
+  description: z.string().min(1, "Description is required"),
+});
+
+export const depositRequestSchema = z.object({
+  type: z.enum(["deposit", "invest"]),
+  amount: z.number().positive("Amount must be positive"),
+  description: z.string().min(1, "Description is required"),
+  packageId: z.string().min(1, "Package selection is required"),
+  documentPath: z.string().optional(),
+});
 
 // Profit sharing operation types
 export type ProfitSharingValidation = z.infer<typeof profitSharingValidationSchema>;

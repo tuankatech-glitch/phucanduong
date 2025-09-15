@@ -958,6 +958,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const distribution = await storage.markDistributionPaid(distributionId);
       
+      if (!distribution) {
+        return res.status(404).json({ message: "Distribution not found" });
+      }
+      
       res.json({
         distribution,
         message: `Successfully marked distribution as paid: ${parseFloat(distribution.distributionAmount || "0").toLocaleString('vi-VN')} VND`
@@ -1020,6 +1024,183 @@ export async function registerRoutes(app: Express): Promise<Server> {
         message: error.message || "Failed to process distribution payments",
         error: error.message
       });
+    }
+  });
+
+  // Investment package routes
+  // Get all investment packages
+  app.get("/api/investment-packages", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const packages = await storage.getInvestmentPackages();
+      res.json(packages);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch investment packages" });
+    }
+  });
+
+  // Get active investment packages
+  app.get("/api/investment-packages/active", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const packages = await storage.getActiveInvestmentPackages();
+      res.json(packages);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch active investment packages" });
+    }
+  });
+
+  // Create investment package (admin only)
+  app.post("/api/investment-packages", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    try {
+      const packageData = req.body;
+      const newPackage = await storage.createInvestmentPackage(packageData);
+      res.json(newPackage);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to create investment package" });
+    }
+  });
+
+  // Cash flow transaction routes
+  // Get cash flow transactions for current user
+  app.get("/api/cash-flow/transactions", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const user = req.user as any;
+      const transactions = await storage.getCashFlowTransactions(user.id);
+      res.json(transactions);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch transactions" });
+    }
+  });
+
+  // Get all cash flow transactions (admin only)
+  app.get("/api/cash-flow/transactions/all", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || !["admin", "finance"].includes(user.role)) {
+      return res.status(403).json({ message: "Admin or finance access required" });
+    }
+    
+    try {
+      const transactions = await storage.getCashFlowTransactions();
+      res.json(transactions);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch all transactions" });
+    }
+  });
+
+  // Create deposit/investment request
+  app.post("/api/cash-flow/deposit", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const user = req.user as any;
+      const { type, amount, description, packageId } = req.body;
+      
+      if (!type || !amount || !description || !packageId) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+      
+      const transaction = await storage.createCashFlowTransaction({
+        type,
+        amount: amount.toString(),
+        description,
+        userId: user.id,
+        packageId,
+        status: "pending"
+      });
+      
+      res.json(transaction);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to create deposit request" });
+    }
+  });
+
+  // Create withdrawal request
+  app.post("/api/cash-flow/withdraw", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const user = req.user as any;
+      const { amount, description } = req.body;
+      
+      if (!amount || !description) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+      
+      if (amount < 5000000) {
+        return res.status(400).json({ message: "Minimum withdrawal amount is 5,000,000 VND" });
+      }
+      
+      // Calculate tax (10% if amount > 10M)
+      const taxAmount = storage.calculateWithdrawalTax(amount);
+      
+      const transaction = await storage.createCashFlowTransaction({
+        type: "withdraw",
+        amount: amount.toString(),
+        description,
+        userId: user.id,
+        status: "pending",
+        taxAmount: taxAmount.toString()
+      });
+      
+      res.json(transaction);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to create withdrawal request" });
+    }
+  });
+
+  // Approve transaction (admin only)
+  app.post("/api/cash-flow/transactions/:transactionId/approve", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || !["admin", "finance"].includes(user.role)) {
+      return res.status(403).json({ message: "Admin or finance access required" });
+    }
+    
+    try {
+      const { transactionId } = req.params;
+      const transaction = await storage.approveCashFlowTransaction(transactionId, user.id);
+      
+      if (!transaction) {
+        return res.status(404).json({ message: "Transaction not found" });
+      }
+      
+      res.json(transaction);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to approve transaction" });
+    }
+  });
+
+  // Reject transaction (admin only)
+  app.post("/api/cash-flow/transactions/:transactionId/reject", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const user = req.user as any;
+    if (!user || !["admin", "finance"].includes(user.role)) {
+      return res.status(403).json({ message: "Admin or finance access required" });
+    }
+    
+    try {
+      const { transactionId } = req.params;
+      const { reason } = req.body;
+      const transaction = await storage.rejectCashFlowTransaction(transactionId, user.id, reason);
+      
+      if (!transaction) {
+        return res.status(404).json({ message: "Transaction not found" });
+      }
+      
+      res.json(transaction);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to reject transaction" });
     }
   });
 

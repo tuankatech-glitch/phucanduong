@@ -9,6 +9,7 @@ import {
   type Referral, type InsertReferral,
   type ProfitSharing, type InsertProfitSharing,
   type ProfitDistribution, type InsertProfitDistribution,
+  type InvestmentPackage, type InsertInvestmentPackage,
   validateQuarterBoundaries
 } from "@shared/schema";
 import { randomUUID, scrypt, randomBytes } from "crypto";
@@ -110,6 +111,21 @@ export interface IStorage {
   updateProfitDistribution(id: string, distribution: Partial<InsertProfitDistribution>): Promise<ProfitDistribution | undefined>;
   markDistributionPaid(distributionId: string): Promise<ProfitDistribution | undefined>;
   processAllDistributionPayments(profitSharingId: string): Promise<number>;
+
+  // Investment package operations
+  getInvestmentPackages(): Promise<InvestmentPackage[]>;
+  getInvestmentPackage(id: string): Promise<InvestmentPackage | undefined>;
+  getActiveInvestmentPackages(): Promise<InvestmentPackage[]>;
+  createInvestmentPackage(packageData: InsertInvestmentPackage): Promise<InvestmentPackage>;
+  updateInvestmentPackage(id: string, packageData: Partial<InsertInvestmentPackage>): Promise<InvestmentPackage | undefined>;
+  
+  // Cash flow operations
+  createCashFlowTransaction(transaction: InsertTransaction): Promise<Transaction>;
+  getCashFlowTransactions(userId?: string): Promise<Transaction[]>;
+  getCashFlowTransactionsByType(type: string): Promise<Transaction[]>;
+  approveCashFlowTransaction(transactionId: string, approvedBy: string): Promise<Transaction | undefined>;
+  rejectCashFlowTransaction(transactionId: string, approvedBy: string, reason?: string): Promise<Transaction | undefined>;
+  calculateWithdrawalTax(amount: number): number;
   
   // Session store
   sessionStore: SessionStore;
@@ -126,6 +142,7 @@ export class MemStorage implements IStorage {
   private referrals: Map<string, Referral>;
   private profitSharings: Map<string, ProfitSharing>;
   private profitDistributions: Map<string, ProfitDistribution>;
+  private investmentPackages: Map<string, InvestmentPackage>;
   public sessionStore: SessionStore;
 
   constructor() {
@@ -139,6 +156,7 @@ export class MemStorage implements IStorage {
     this.referrals = new Map();
     this.profitSharings = new Map();
     this.profitDistributions = new Map();
+    this.investmentPackages = new Map();
     this.sessionStore = new MemoryStore({
       checkPeriod: 86400000,
     });
@@ -291,8 +309,7 @@ export class MemStorage implements IStorage {
       targetRevenue: "180000000", // 180M VND target
       bonusAmount: "8500000", // 8.5M VND bonus
       profitShareAmount: "12000000", // 12M VND profit share
-      isProcessed: true,
-      processedAt: new Date()
+      isProcessed: true
     });
 
     await this.createStaffKpi({
@@ -324,8 +341,7 @@ export class MemStorage implements IStorage {
       targetRevenue: "120000000", // 120M VND target
       bonusAmount: "5500000", // 5.5M VND bonus
       profitShareAmount: "8000000", // 8M VND profit share
-      isProcessed: true,
-      processedAt: new Date()
+      isProcessed: true
     });
 
     await this.createStaffKpi({
@@ -542,7 +558,9 @@ export class MemStorage implements IStorage {
       ...insertStaff, 
       id,
       branchId: insertStaff.branchId || null,
-      equityPercentage: insertStaff.equityPercentage || "0"
+      equityPercentage: insertStaff.equityPercentage || "0",
+      shares: insertStaff.shares ?? 0,
+      updatedAt: new Date()
     };
     this.staff.set(id, staffMember);
     return staffMember;
@@ -577,7 +595,15 @@ export class MemStorage implements IStorage {
       id,
       date: new Date(),
       branchId: insertTransaction.branchId || null,
-      cardId: insertTransaction.cardId || null
+      cardId: insertTransaction.cardId || null,
+      userId: insertTransaction.userId || null,
+      referralCode: insertTransaction.referralCode || null,
+      status: insertTransaction.status || "pending",
+      taxAmount: insertTransaction.taxAmount || "0",
+      documentPath: insertTransaction.documentPath || null,
+      packageId: insertTransaction.packageId || null,
+      approvedBy: insertTransaction.approvedBy || null,
+      approvedAt: insertTransaction.approvedAt || null
     };
     this.transactions.set(id, transaction);
     return transaction;
@@ -672,15 +698,18 @@ export class MemStorage implements IStorage {
       ...insertStaffKpi,
       id,
       staffId: insertStaffKpi.staffId || null,
-      cardSales: insertStaffKpi.cardSales || 0,
+      cardSales: insertStaffKpi.cardSales ?? 0,
       customerRetention: insertStaffKpi.customerRetention || "0",
       totalPoints: insertStaffKpi.totalPoints || "0",
-      slotsEarned: insertStaffKpi.slotsEarned || 0,
+      score: insertStaffKpi.score || "0",
+      targetRevenue: insertStaffKpi.targetRevenue || "0",
+      bonusAmount: insertStaffKpi.bonusAmount || "0",
+      slotsEarned: insertStaffKpi.slotsEarned ?? 0,
       sharesAwarded: insertStaffKpi.sharesAwarded || "0",
       profitShareAmount: insertStaffKpi.profitShareAmount || "0",
-      isProcessed: insertStaffKpi.isProcessed || false,
+      isProcessed: insertStaffKpi.isProcessed ?? false,
       createdAt: new Date(),
-      processedAt: null
+      processedAt: insertStaffKpi.isProcessed ? new Date() : null
     };
     this.staffKpis.set(id, staffKpi);
     return staffKpi;
@@ -727,9 +756,9 @@ export class MemStorage implements IStorage {
     }
     
     // Process shares for each staff member
-    for (const [staffId, staffKpis] of kpisByStaff) {
+    for (const [staffId, staffKpis] of Array.from(kpisByStaff.entries())) {
       // Check if any KPI for this staff is already processed
-      const hasProcessedKpi = staffKpis.some(kpi => kpi.isProcessed);
+      const hasProcessedKpi = staffKpis.some((kpi: StaffKpi) => kpi.isProcessed);
       if (hasProcessedKpi) continue; // Skip if already processed
       
       // Calculate total points for this staff member across all their KPIs for this quarter
@@ -795,10 +824,11 @@ export class MemStorage implements IStorage {
   async createReferral(insertReferral: InsertReferral): Promise<Referral> {
     const id = randomUUID();
     const referral: Referral = {
-      ...insertReferral,
       id,
       referrerId: insertReferral.referrerId || null,
       referredUserId: insertReferral.referredUserId || null,
+      referralCode: insertReferral.referralCode,
+      customerName: insertReferral.customerName || null,
       firstTransactionId: insertReferral.firstTransactionId || null,
       contributionValue: insertReferral.contributionValue || "0",
       commissionRate: insertReferral.commissionRate || "8.0",
@@ -942,19 +972,24 @@ export class MemStorage implements IStorage {
   }
 
   async getProfitSharingByPeriod(period: string, periodValue: string): Promise<ProfitSharing | undefined> {
-    for (const profitSharing of this.profitSharings.values()) {
-      if (profitSharing.period === period && profitSharing.periodValue === periodValue) {
-        return profitSharing;
-      }
-    }
-    return undefined;
+    return Array.from(this.profitSharings.values()).find(
+      profitSharing => profitSharing.period === period && profitSharing.periodValue === periodValue
+    );
   }
 
   async createProfitSharing(profitSharingData: InsertProfitSharing): Promise<ProfitSharing> {
     const id = randomUUID();
     const profitSharing: ProfitSharing = {
       id,
-      ...profitSharingData,
+      period: profitSharingData.period,
+      periodValue: profitSharingData.periodValue,
+      totalRevenue: profitSharingData.totalRevenue || "0",
+      totalExpenses: profitSharingData.totalExpenses || "0",
+      netProfit: profitSharingData.netProfit || "0",
+      profitSharePool: profitSharingData.profitSharePool || "0",
+      totalShares: profitSharingData.totalShares ?? 0,
+      profitPerShare: profitSharingData.profitPerShare || "0",
+      distributionStatus: profitSharingData.distributionStatus || "pending",
       createdAt: new Date(),
       processedAt: null,
     };
@@ -987,7 +1022,7 @@ export class MemStorage implements IStorage {
     
     // Filter transactions for the quarter
     const quarterlyTransactions = transactions.filter(transaction => {
-      const transactionDate = new Date(transaction.date);
+      const transactionDate = transaction.date ? new Date(transaction.date) : new Date();
       return transactionDate >= startDate && transactionDate <= endDate;
     });
     
@@ -1070,8 +1105,7 @@ export class MemStorage implements IStorage {
         profitSharePool: profitSharePool.toString(),
         totalShares,
         profitPerShare: profitPerShare.toString(),
-        distributionStatus: "completed",
-        processedAt: new Date()
+        distributionStatus: "completed"
       }) as ProfitSharing;
     } else {
       // Create new profit sharing record
@@ -1084,8 +1118,7 @@ export class MemStorage implements IStorage {
         profitSharePool: profitSharePool.toString(),
         totalShares,
         profitPerShare: profitPerShare.toString(),
-        distributionStatus: "completed",
-        processedAt: new Date()
+        distributionStatus: "completed"
       });
     }
     
@@ -1128,6 +1161,131 @@ export class MemStorage implements IStorage {
     return profitSharing;
   }
 
+  // Investment package operations
+  async getInvestmentPackages(): Promise<InvestmentPackage[]> {
+    return Array.from(this.investmentPackages.values());
+  }
+
+  async getInvestmentPackage(id: string): Promise<InvestmentPackage | undefined> {
+    return this.investmentPackages.get(id);
+  }
+
+  async getActiveInvestmentPackages(): Promise<InvestmentPackage[]> {
+    return Array.from(this.investmentPackages.values()).filter(pkg => pkg.isActive);
+  }
+
+  async createInvestmentPackage(packageData: InsertInvestmentPackage): Promise<InvestmentPackage> {
+    const id = randomUUID();
+    const investmentPackage: InvestmentPackage = {
+      ...packageData,
+      id,
+      minAmount: packageData.minAmount,
+      maxAmount: packageData.maxAmount || null,
+      description: packageData.description || null,
+      expectedReturn: packageData.expectedReturn || "0",
+      duration: packageData.duration || 12,
+      isActive: packageData.isActive ?? true,
+      createdAt: new Date()
+    };
+    this.investmentPackages.set(id, investmentPackage);
+    return investmentPackage;
+  }
+
+  async updateInvestmentPackage(id: string, packageData: Partial<InsertInvestmentPackage>): Promise<InvestmentPackage | undefined> {
+    const existingPackage = this.investmentPackages.get(id);
+    if (!existingPackage) return undefined;
+    
+    const updatedPackage = { ...existingPackage, ...packageData };
+    this.investmentPackages.set(id, updatedPackage);
+    return updatedPackage;
+  }
+
+  // Cash flow operations
+  async createCashFlowTransaction(transaction: InsertTransaction): Promise<Transaction> {
+    const id = randomUUID();
+    const taxAmount = transaction.type === "withdraw" ? this.calculateWithdrawalTax(parseFloat(transaction.amount)) : 0;
+    
+    const cashFlowTransaction: Transaction = {
+      ...transaction,
+      id,
+      date: new Date(),
+      branchId: transaction.branchId || null,
+      cardId: transaction.cardId || null,
+      userId: transaction.userId || null,
+      referralCode: transaction.referralCode || null,
+      status: transaction.status || "pending",
+      taxAmount: taxAmount.toString(),
+      documentPath: transaction.documentPath || null,
+      packageId: transaction.packageId || null,
+      approvedBy: transaction.approvedBy || null,
+      approvedAt: transaction.approvedAt || null
+    };
+    this.transactions.set(id, cashFlowTransaction);
+    return cashFlowTransaction;
+  }
+
+  async getCashFlowTransactions(userId?: string): Promise<Transaction[]> {
+    const allTransactions = Array.from(this.transactions.values());
+    if (userId) {
+      return allTransactions.filter(t => t.userId === userId);
+    }
+    return allTransactions.filter(t => ["deposit", "invest", "withdraw", "share_distribution"].includes(t.type));
+  }
+
+  async getCashFlowTransactionsByType(type: string): Promise<Transaction[]> {
+    return Array.from(this.transactions.values()).filter(t => t.type === type);
+  }
+
+  async approveCashFlowTransaction(transactionId: string, approvedBy: string): Promise<Transaction | undefined> {
+    const transaction = this.transactions.get(transactionId);
+    if (!transaction) return undefined;
+    
+    if (transaction.status !== "pending") {
+      throw new Error(`Transaction ${transactionId} is not in pending status`);
+    }
+    
+    const updatedTransaction = {
+      ...transaction,
+      status: "approved",
+      approvedBy,
+      approvedAt: new Date()
+    };
+    this.transactions.set(transactionId, updatedTransaction);
+    return updatedTransaction;
+  }
+
+  async rejectCashFlowTransaction(transactionId: string, approvedBy: string, reason?: string): Promise<Transaction | undefined> {
+    const transaction = this.transactions.get(transactionId);
+    if (!transaction) return undefined;
+    
+    if (transaction.status !== "pending") {
+      throw new Error(`Transaction ${transactionId} is not in pending status`);
+    }
+    
+    const updatedTransaction = {
+      ...transaction,
+      status: "rejected",
+      approvedBy,
+      approvedAt: new Date(),
+      description: reason ? `${transaction.description} (Rejected: ${reason})` : transaction.description
+    };
+    this.transactions.set(transactionId, updatedTransaction);
+    return updatedTransaction;
+  }
+
+  calculateWithdrawalTax(amount: number): number {
+    // 10% tax for withdrawals over 10M VND
+    if (amount > 10000000) {
+      return Math.round(amount * 0.1);
+    }
+    return 0;
+  }
+
+  // Helper method for quarter validation
+  private validateQuarterBoundaries(periodValue: string): { startDate: Date; endDate: Date; isValid: boolean } {
+    return validateQuarterBoundaries(periodValue);
+  }
+
   // Profit distribution operations
   async getProfitDistributions(): Promise<ProfitDistribution[]> {
     return Array.from(this.profitDistributions.values());
@@ -1143,7 +1301,12 @@ export class MemStorage implements IStorage {
     const id = randomUUID();
     const distribution: ProfitDistribution = {
       id,
-      ...distributionData,
+      profitSharingId: distributionData.profitSharingId || null,
+      staffId: distributionData.staffId || null,
+      staffName: distributionData.staffName,
+      sharesOwned: distributionData.sharesOwned ?? 0,
+      distributionAmount: distributionData.distributionAmount || "0",
+      paymentStatus: distributionData.paymentStatus || "pending",
       createdAt: new Date(),
       paidAt: null,
     };
