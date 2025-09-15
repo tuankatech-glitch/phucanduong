@@ -43,7 +43,8 @@ export default function AuthPage() {
                 <h1 className="fw-bold mb-0" style={{ 
                   color: "#43B0A5", 
                   fontSize: "2rem",
-                  fontWeight: "600"
+                  fontWeight: "600",
+                  whiteSpace: "nowrap"
                 }}>
                   Đăng nhập Phúc An Đường
                 </h1>
