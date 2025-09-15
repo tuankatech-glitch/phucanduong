@@ -7,9 +7,12 @@ export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   email: text("email").notNull().unique(),
   password: text("password").notNull(),
-  role: text("role").notNull(), // admin, staff, customer, branch, shareholder
+  role: text("role").notNull(), // admin, accountant, branch, customer, staff, shareholder
   name: text("name").notNull(),
   status: text("status").notNull().default("active"), // active, inactive
+  refCode: text("ref_code").unique(), // Referral code for tracking
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const cards = pgTable("cards", {
@@ -167,6 +170,30 @@ export const profitDistribution = pgTable("profit_distribution", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// System configurations table
+export const systemConfigs = pgTable("system_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  configKey: text("config_key").notNull().unique(), // maxout_limit_percentage, kpi_threshold, profit_share_rate
+  configValue: text("config_value").notNull(),
+  description: text("description"),
+  updatedBy: varchar("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// Audit logs table
+export const auditLogs = pgTable("audit_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id),
+  action: text("action").notNull(), // user_role_change, transaction_approval, config_update, report_export
+  entityType: text("entity_type").notNull(), // user, transaction, config, report
+  entityId: varchar("entity_id"), // ID of the affected entity
+  oldValue: text("old_value"), // JSON string of previous state
+  newValue: text("new_value"), // JSON string of new state
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -226,6 +253,16 @@ export const insertProfitDistributionSchema = createInsertSchema(profitDistribut
 });
 
 export const insertInvestmentPackageSchema = createInsertSchema(investmentPackages).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertSystemConfigSchema = createInsertSchema(systemConfigs).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
   id: true,
   createdAt: true,
 });
@@ -315,6 +352,12 @@ export type ProfitDistribution = typeof profitDistribution.$inferSelect;
 export type InsertInvestmentPackage = z.infer<typeof insertInvestmentPackageSchema>;
 export type InvestmentPackage = typeof investmentPackages.$inferSelect;
 
+export type InsertSystemConfig = z.infer<typeof insertSystemConfigSchema>;
+export type SystemConfig = typeof systemConfigs.$inferSelect;
+
+export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+export type AuditLog = typeof auditLogs.$inferSelect;
+
 // Cash flow validation schemas
 export const cashFlowTransactionSchema = z.object({
   type: z.enum(["deposit", "invest", "withdraw", "share_distribution"]),
@@ -337,7 +380,38 @@ export const depositRequestSchema = z.object({
   documentPath: z.string().optional(),
 });
 
+// Admin validation schemas
+export const userRoleUpdateSchema = z.object({
+  userId: z.string().uuid("Invalid user ID"),
+  role: z.enum(["admin", "accountant", "branch", "customer", "staff", "shareholder"]),
+});
+
+export const transactionApprovalSchema = z.object({
+  transactionId: z.string().uuid("Invalid transaction ID"),
+  action: z.enum(["approve", "reject"]),
+  reason: z.string().optional(),
+});
+
+export const systemConfigUpdateSchema = z.object({
+  configKey: z.string().min(1, "Config key is required"),
+  configValue: z.string().min(1, "Config value is required"),
+  description: z.string().optional(),
+});
+
+export const reportExportSchema = z.object({
+  reportType: z.enum(["finance", "tax", "transactions", "users"]),
+  format: z.enum(["pdf", "csv"]),
+  dateFrom: z.string().optional(),
+  dateTo: z.string().optional(),
+});
+
 // Profit sharing operation types
 export type ProfitSharingValidation = z.infer<typeof profitSharingValidationSchema>;
 export type ProfitSharingProcess = z.infer<typeof profitSharingProcessSchema>;
 export type ProfitDistributionValidation = z.infer<typeof profitDistributionValidationSchema>;
+
+// Admin operation types
+export type UserRoleUpdate = z.infer<typeof userRoleUpdateSchema>;
+export type TransactionApproval = z.infer<typeof transactionApprovalSchema>;
+export type SystemConfigUpdate = z.infer<typeof systemConfigUpdateSchema>;
+export type ReportExport = z.infer<typeof reportExportSchema>;
