@@ -192,6 +192,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Business overview data for enhanced dashboard
+  app.get("/api/dashboard/business-overview", async (req, res) => {
+    try {
+      const businessData = {
+        quarterlyData: {
+          labels: ['Q1 2024', 'Q2 2024', 'Q3 2024', 'Q4 2024'],
+          revenue: [1000, 1200, 950, 1100],
+          expenses: [600, 720, 570, 660], 
+          profitAfterTax: [300, 360, 285, 330]
+        },
+        cardMaxoutStatus: [
+          { type: 'VIP Gold', current: 85, max: 100, percentage: 85 },
+          { type: 'VIP Silver', current: 45, max: 75, percentage: 60 },
+          { type: 'Member', current: 120, max: 200, percentage: 60 }
+        ],
+        profitAllocation: {
+          roles: 49,
+          operations: 30,
+          expansion: 21
+        },
+        alerts: [
+          { type: 'danger', message: 'Chi nhánh Quận 3 có KPI thấp (65%)', severity: 'high' },
+          { type: 'warning', message: 'Thẻ VIP Gold sắp đạt giới hạn (85%)', severity: 'medium' }
+        ],
+        topBranches: [
+          { rank: 1, name: 'Branch A', score: 95, kpi: 95 },
+          { rank: 2, name: 'Branch B', score: 87, kpi: 87 },
+          { rank: 3, name: 'Branch C', score: 82, kpi: 82 }
+        ]
+      };
+      res.json(businessData);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch business overview data" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
