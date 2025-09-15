@@ -6,7 +6,10 @@ import {
   type Transaction, type InsertTransaction,
   type Kpi, type InsertKpi,
   type StaffKpi, type InsertStaffKpi,
-  type Referral, type InsertReferral
+  type Referral, type InsertReferral,
+  type ProfitSharing, type InsertProfitSharing,
+  type ProfitDistribution, type InsertProfitDistribution,
+  validateQuarterBoundaries
 } from "@shared/schema";
 import { randomUUID, scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
@@ -90,6 +93,23 @@ export interface IStorage {
   processFirstTransaction(referralCode: string, transactionId: string): Promise<Referral | undefined>;
   markCommissionPaid(referralId: string, paidAmount: number): Promise<Referral | undefined>;
   processCommissionPayments(referrerId: string): Promise<number>;
+
+  // Profit sharing operations
+  getProfitSharings(): Promise<ProfitSharing[]>;
+  getProfitSharing(id: string): Promise<ProfitSharing | undefined>;
+  getProfitSharingByPeriod(period: string, periodValue: string): Promise<ProfitSharing | undefined>;
+  createProfitSharing(profitSharing: InsertProfitSharing): Promise<ProfitSharing>;
+  updateProfitSharing(id: string, profitSharing: Partial<InsertProfitSharing>): Promise<ProfitSharing | undefined>;
+  calculateQuarterlyProfit(period: string, periodValue: string): Promise<{ revenue: number; expenses: number; profit: number }>;
+  processQuarterlyProfitSharing(period: string, periodValue: string): Promise<ProfitSharing>;
+
+  // Profit distribution operations
+  getProfitDistributions(): Promise<ProfitDistribution[]>;
+  getProfitDistributionsBySharing(profitSharingId: string): Promise<ProfitDistribution[]>;
+  createProfitDistribution(distribution: InsertProfitDistribution): Promise<ProfitDistribution>;
+  updateProfitDistribution(id: string, distribution: Partial<InsertProfitDistribution>): Promise<ProfitDistribution | undefined>;
+  markDistributionPaid(distributionId: string): Promise<ProfitDistribution | undefined>;
+  processAllDistributionPayments(profitSharingId: string): Promise<number>;
   
   // Session store
   sessionStore: SessionStore;
@@ -104,6 +124,8 @@ export class MemStorage implements IStorage {
   private kpis: Map<string, Kpi>;
   private staffKpis: Map<string, StaffKpi>;
   private referrals: Map<string, Referral>;
+  private profitSharings: Map<string, ProfitSharing>;
+  private profitDistributions: Map<string, ProfitDistribution>;
   public sessionStore: SessionStore;
 
   constructor() {
@@ -115,6 +137,8 @@ export class MemStorage implements IStorage {
     this.kpis = new Map();
     this.staffKpis = new Map();
     this.referrals = new Map();
+    this.profitSharings = new Map();
+    this.profitDistributions = new Map();
     this.sessionStore = new MemoryStore({
       checkPeriod: 86400000,
     });
@@ -796,6 +820,297 @@ export class MemStorage implements IStorage {
       }
     }
     
+    return totalPaid;
+  }
+
+  // Profit sharing operations
+  async getProfitSharings(): Promise<ProfitSharing[]> {
+    return Array.from(this.profitSharings.values());
+  }
+
+  async getProfitSharing(id: string): Promise<ProfitSharing | undefined> {
+    return this.profitSharings.get(id);
+  }
+
+  async getProfitSharingByPeriod(period: string, periodValue: string): Promise<ProfitSharing | undefined> {
+    for (const profitSharing of this.profitSharings.values()) {
+      if (profitSharing.period === period && profitSharing.periodValue === periodValue) {
+        return profitSharing;
+      }
+    }
+    return undefined;
+  }
+
+  async createProfitSharing(profitSharingData: InsertProfitSharing): Promise<ProfitSharing> {
+    const id = randomUUID();
+    const profitSharing: ProfitSharing = {
+      id,
+      ...profitSharingData,
+      createdAt: new Date(),
+      processedAt: null,
+    };
+    this.profitSharings.set(id, profitSharing);
+    return profitSharing;
+  }
+
+  async updateProfitSharing(id: string, updateData: Partial<InsertProfitSharing>): Promise<ProfitSharing | undefined> {
+    const profitSharing = this.profitSharings.get(id);
+    if (!profitSharing) return undefined;
+    
+    const updatedProfitSharing = { ...profitSharing, ...updateData };
+    this.profitSharings.set(id, updatedProfitSharing);
+    return updatedProfitSharing;
+  }
+
+  async calculateQuarterlyProfit(period: string, periodValue: string): Promise<{ revenue: number; expenses: number; profit: number }> {
+    // Validate period type - should only be quarterly
+    if (period !== "quarter") {
+      throw new Error("Profit sharing calculation is only supported for quarterly periods");
+    }
+
+    // Validate quarter format using the new validation helper
+    const { startDate, endDate, isValid } = this.validateQuarterBoundaries(periodValue);
+    if (!isValid) {
+      throw new Error(`Invalid quarter format: ${periodValue}. Expected format: YYYY-Q[1-4]`);
+    }
+
+    const transactions = Array.from(this.transactions.values());
+    
+    // Filter transactions for the quarter
+    const quarterlyTransactions = transactions.filter(transaction => {
+      const transactionDate = new Date(transaction.date);
+      return transactionDate >= startDate && transactionDate <= endDate;
+    });
+    
+    // Calculate revenue and expenses (FIX: Use correct transaction schema)
+    let totalRevenue = 0;
+    let totalExpenses = 0;
+    
+    for (const transaction of quarterlyTransactions) {
+      const amount = parseFloat(transaction.amount);
+      
+      if (transaction.type === "income") {
+        totalRevenue += amount;
+      } else if (transaction.type === "expense") {
+        totalExpenses += amount;
+      }
+    }
+    
+    const netProfit = totalRevenue - totalExpenses;
+    
+    return {
+      revenue: totalRevenue,
+      expenses: totalExpenses,
+      profit: netProfit
+    };
+  }
+
+  async processQuarterlyProfitSharing(period: string, periodValue: string, forceReprocess: boolean = false): Promise<ProfitSharing> {
+    // IDEMPOTENCY: Robust check for existing processing
+    const existingProfitSharing = await this.getProfitSharingByPeriod(period, periodValue);
+    if (existingProfitSharing) {
+      if (existingProfitSharing.distributionStatus === "completed" && !forceReprocess) {
+        throw new Error(`Profit sharing for ${period} ${periodValue} has already been completed. Use forceReprocess=true to override.`);
+      }
+      
+      // Check for existing distributions to prevent duplicates
+      const existingDistributions = await this.getProfitDistributionsBySharing(existingProfitSharing.id);
+      if (existingDistributions.length > 0 && !forceReprocess) {
+        throw new Error(`Distributions already exist for ${period} ${periodValue}. Use forceReprocess=true to recreate.`);
+      }
+      
+      // If reprocessing, clean up existing distributions
+      if (forceReprocess && existingDistributions.length > 0) {
+        for (const dist of existingDistributions) {
+          this.profitDistributions.delete(dist.id);
+        }
+        console.log(`🗑️ Cleared ${existingDistributions.length} existing distributions for reprocessing`);
+      }
+    }
+    
+    // Calculate quarterly profit with validation
+    const { revenue, expenses, profit } = await this.calculateQuarterlyProfit(period, periodValue);
+    
+    // Ensure profit is positive for distribution
+    if (profit <= 0) {
+      throw new Error(`Cannot distribute shares for negative or zero profit: ${profit.toLocaleString('vi-VN')} VND`);
+    }
+    
+    // Calculate 49% profit share pool with proper rounding
+    const profitSharePool = Math.round(profit * 0.49 * 100) / 100; // Round to 2 decimal places
+    
+    // Get total shares outstanding
+    const allStaff = Array.from(this.staff.values());
+    const totalShares = allStaff.reduce((sum, staff) => sum + (staff.shares || 0), 0);
+    
+    if (totalShares === 0) {
+      throw new Error("Cannot process profit sharing: No shares outstanding");
+    }
+    
+    // Calculate profit per share with proper precision
+    const profitPerShare = Math.round((profitSharePool / totalShares) * 100) / 100;
+    
+    let profitSharing: ProfitSharing;
+    
+    if (existingProfitSharing) {
+      // Update existing profit sharing
+      profitSharing = await this.updateProfitSharing(existingProfitSharing.id, {
+        totalRevenue: revenue.toString(),
+        totalExpenses: expenses.toString(),
+        netProfit: profit.toString(),
+        profitSharePool: profitSharePool.toString(),
+        totalShares,
+        profitPerShare: profitPerShare.toString(),
+        distributionStatus: "completed",
+        processedAt: new Date()
+      }) as ProfitSharing;
+    } else {
+      // Create new profit sharing record
+      profitSharing = await this.createProfitSharing({
+        period,
+        periodValue,
+        totalRevenue: revenue.toString(),
+        totalExpenses: expenses.toString(),
+        netProfit: profit.toString(),
+        profitSharePool: profitSharePool.toString(),
+        totalShares,
+        profitPerShare: profitPerShare.toString(),
+        distributionStatus: "completed",
+        processedAt: new Date()
+      });
+    }
+    
+    // Create individual distributions with proper rounding
+    let totalDistributed = 0;
+    const shareholderStaff = allStaff.filter(staff => (staff.shares || 0) > 0);
+    
+    for (let i = 0; i < shareholderStaff.length; i++) {
+      const staff = shareholderStaff[i];
+      const shares = staff.shares || 0;
+      
+      // Calculate distribution amount with rounding
+      let distributionAmount = Math.round(shares * profitPerShare * 100) / 100;
+      
+      // Handle rounding remainder for the last shareholder
+      if (i === shareholderStaff.length - 1) {
+        const remainder = profitSharePool - totalDistributed;
+        distributionAmount = remainder;
+      }
+      
+      totalDistributed += distributionAmount;
+      
+      await this.createProfitDistribution({
+        profitSharingId: profitSharing.id,
+        staffId: staff.id,
+        staffName: staff.name,
+        sharesOwned: shares,
+        distributionAmount: distributionAmount.toString(),
+        paymentStatus: "pending"
+      });
+    }
+    
+    console.log(`✅ Processed quarterly profit sharing for ${periodValue}:`);
+    console.log(`📊 Total profit: ${profit.toLocaleString('vi-VN')} VND`);
+    console.log(`💰 Profit share pool (49%): ${profitSharePool.toLocaleString('vi-VN')} VND`);
+    console.log(`📈 Total shares: ${totalShares.toLocaleString()}`);
+    console.log(`💎 Profit per share: ${profitPerShare.toLocaleString('vi-VN')} VND`);
+    console.log(`👥 Distributions created: ${shareholderStaff.length}`);
+    
+    return profitSharing;
+  }
+
+  // Profit distribution operations
+  async getProfitDistributions(): Promise<ProfitDistribution[]> {
+    return Array.from(this.profitDistributions.values());
+  }
+
+  async getProfitDistributionsBySharing(profitSharingId: string): Promise<ProfitDistribution[]> {
+    return Array.from(this.profitDistributions.values()).filter(
+      distribution => distribution.profitSharingId === profitSharingId
+    );
+  }
+
+  async createProfitDistribution(distributionData: InsertProfitDistribution): Promise<ProfitDistribution> {
+    const id = randomUUID();
+    const distribution: ProfitDistribution = {
+      id,
+      ...distributionData,
+      createdAt: new Date(),
+      paidAt: null,
+    };
+    this.profitDistributions.set(id, distribution);
+    return distribution;
+  }
+
+  async updateProfitDistribution(id: string, updateData: Partial<InsertProfitDistribution>): Promise<ProfitDistribution | undefined> {
+    const distribution = this.profitDistributions.get(id);
+    if (!distribution) return undefined;
+    
+    const updatedDistribution = { ...distribution, ...updateData };
+    this.profitDistributions.set(id, updatedDistribution);
+    return updatedDistribution;
+  }
+
+  async markDistributionPaid(distributionId: string): Promise<ProfitDistribution | undefined> {
+    const distribution = this.profitDistributions.get(distributionId);
+    if (!distribution) {
+      throw new Error(`Distribution not found: ${distributionId}`);
+    }
+    
+    // PAYMENT SAFEGUARD: Prevent double payments
+    if (distribution.paymentStatus === "paid") {
+      throw new Error(`Distribution ${distributionId} has already been paid on ${distribution.paidAt?.toLocaleDateString('vi-VN')}`);
+    }
+    
+    if (distribution.paymentStatus === "cancelled") {
+      throw new Error(`Cannot mark cancelled distribution ${distributionId} as paid`);
+    }
+    
+    const updatedDistribution = {
+      ...distribution,
+      paymentStatus: "paid" as const,
+      paidAt: new Date()
+    };
+    
+    this.profitDistributions.set(distributionId, updatedDistribution);
+    console.log(`💸 Marked distribution ${distributionId} as paid: ${parseFloat(distribution.distributionAmount || "0").toLocaleString('vi-VN')} VND`);
+    return updatedDistribution;
+  }
+
+  async processAllDistributionPayments(profitSharingId: string): Promise<number> {
+    const profitSharing = await this.getProfitSharing(profitSharingId);
+    if (!profitSharing) {
+      throw new Error(`Profit sharing not found: ${profitSharingId}`);
+    }
+    
+    const distributions = await this.getProfitDistributionsBySharing(profitSharingId);
+    if (distributions.length === 0) {
+      throw new Error(`No distributions found for profit sharing: ${profitSharingId}`);
+    }
+    
+    let totalPaid = 0;
+    let paymentsProcessed = 0;
+    const errors: string[] = [];
+    
+    for (const distribution of distributions) {
+      if (distribution.paymentStatus === "pending") {
+        try {
+          await this.markDistributionPaid(distribution.id);
+          totalPaid += parseFloat(distribution.distributionAmount || "0");
+          paymentsProcessed++;
+        } catch (error) {
+          const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+          errors.push(`Failed to pay ${distribution.id}: ${errorMsg}`);
+          console.error(`❌ Payment failed for distribution ${distribution.id}:`, errorMsg);
+        }
+      }
+    }
+    
+    if (errors.length > 0) {
+      throw new Error(`Some payments failed: ${errors.join('; ')}`);
+    }
+    
+    console.log(`💰 Processed ${paymentsProcessed} payments totaling ${totalPaid.toLocaleString('vi-VN')} VND for ${profitSharing.periodValue}`);
     return totalPaid;
   }
 }

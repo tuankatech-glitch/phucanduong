@@ -120,6 +120,33 @@ export const referrals = pgTable("referrals", {
   paidDate: timestamp("paid_date"),
 });
 
+export const profitSharing = pgTable("profit_sharing", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  period: text("period").notNull(), // quarter (Q1, Q2, Q3, Q4)
+  periodValue: text("period_value").notNull(), // 2024-Q1, 2024-Q2, etc
+  totalRevenue: decimal("total_revenue", { precision: 15, scale: 2 }).default("0"), // Total quarterly revenue
+  totalExpenses: decimal("total_expenses", { precision: 15, scale: 2 }).default("0"), // Total quarterly expenses
+  netProfit: decimal("net_profit", { precision: 15, scale: 2 }).default("0"), // Calculated profit (revenue - expenses)
+  profitSharePool: decimal("profit_share_pool", { precision: 15, scale: 2 }).default("0"), // 49% of net profit
+  totalShares: integer("total_shares").default(0), // Total shares outstanding
+  profitPerShare: decimal("profit_per_share", { precision: 15, scale: 2 }).default("0"), // Pool / total shares
+  distributionStatus: text("distribution_status").notNull().default("pending"), // pending, completed, cancelled
+  processedAt: timestamp("processed_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const profitDistribution = pgTable("profit_distribution", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  profitSharingId: varchar("profit_sharing_id").references(() => profitSharing.id),
+  staffId: varchar("staff_id").references(() => staff.id),
+  staffName: text("staff_name").notNull(), // Cache staff name for records
+  sharesOwned: integer("shares_owned").default(0), // Shares owned at distribution time
+  distributionAmount: decimal("distribution_amount", { precision: 15, scale: 2 }).default("0"), // Amount distributed
+  paymentStatus: text("payment_status").notNull().default("pending"), // pending, paid, cancelled
+  paidAt: timestamp("paid_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -166,6 +193,66 @@ export const insertReferralSchema = createInsertSchema(referrals).omit({
   paidDate: true,
 });
 
+export const insertProfitSharingSchema = createInsertSchema(profitSharing).omit({
+  id: true,
+  createdAt: true,
+  processedAt: true,
+});
+
+export const insertProfitDistributionSchema = createInsertSchema(profitDistribution).omit({
+  id: true,
+  createdAt: true,
+  paidAt: true,
+});
+
+// Quarterly validation schemas for profit sharing
+export const quarterlyPeriodSchema = z.string().regex(
+  /^\d{4}-Q[1-4]$/,
+  "Period value must be in format YYYY-Q[1-4] (e.g., 2024-Q1)"
+);
+
+export const profitSharingValidationSchema = z.object({
+  period: z.literal("quarter", {
+    errorMap: () => ({ message: "Profit sharing is only allowed for quarterly periods" })
+  }),
+  periodValue: quarterlyPeriodSchema,
+}).strict();
+
+export const profitSharingProcessSchema = z.object({
+  period: z.literal("quarter"),
+  periodValue: quarterlyPeriodSchema,
+  forceReprocess: z.boolean().optional().default(false)
+}).strict();
+
+export const profitDistributionValidationSchema = z.object({
+  profitSharingId: z.string().uuid("Invalid profit sharing ID format"),
+  distributionId: z.string().uuid("Invalid distribution ID format").optional(),
+}).strict();
+
+// Quarter date boundary validation helper
+export const validateQuarterBoundaries = (periodValue: string): { startDate: Date; endDate: Date; isValid: boolean } => {
+  const match = periodValue.match(/^(\d{4})-Q([1-4])$/);
+  if (!match) {
+    return { startDate: new Date(), endDate: new Date(), isValid: false };
+  }
+
+  const year = parseInt(match[1]);
+  const quarter = parseInt(match[2]);
+  
+  // Validate year range (reasonable business years)
+  if (year < 2020 || year > 2030) {
+    return { startDate: new Date(), endDate: new Date(), isValid: false };
+  }
+
+  const startMonth = (quarter - 1) * 3;
+  const endMonth = startMonth + 2;
+  
+  const startDate = new Date(year, startMonth, 1);
+  const endDate = new Date(year, endMonth + 1, 0); // Last day of quarter
+  
+  return { startDate, endDate, isValid: true };
+};
+
 // Types
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -193,3 +280,14 @@ export type StaffKpi = typeof staffKpis.$inferSelect;
 
 export type InsertReferral = z.infer<typeof insertReferralSchema>;
 export type Referral = typeof referrals.$inferSelect;
+
+export type InsertProfitSharing = z.infer<typeof insertProfitSharingSchema>;
+export type ProfitSharing = typeof profitSharing.$inferSelect;
+
+export type InsertProfitDistribution = z.infer<typeof insertProfitDistributionSchema>;
+export type ProfitDistribution = typeof profitDistribution.$inferSelect;
+
+// Profit sharing operation types
+export type ProfitSharingValidation = z.infer<typeof profitSharingValidationSchema>;
+export type ProfitSharingProcess = z.infer<typeof profitSharingProcessSchema>;
+export type ProfitDistributionValidation = z.infer<typeof profitDistributionValidationSchema>;

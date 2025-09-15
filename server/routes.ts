@@ -2,11 +2,24 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertCardSchema, insertBranchSchema, insertStaffSchema, insertTransactionSchema, insertKpiSchema, insertStaffKpiSchema, insertReferralSchema } from "@shared/schema";
+import { 
+  insertCardSchema, 
+  insertBranchSchema, 
+  insertStaffSchema, 
+  insertTransactionSchema, 
+  insertKpiSchema, 
+  insertStaffKpiSchema, 
+  insertReferralSchema,
+  profitSharingValidationSchema,
+  profitSharingProcessSchema,
+  profitDistributionValidationSchema,
+  quarterlyPeriodSchema,
+  validateQuarterBoundaries
+} from "@shared/schema";
 import { z } from "zod";
 
-// Profit sharing validation schema
-const profitSharingValidationSchema = z.object({
+// Legacy validation schema for KPI endpoints (keeping backward compatibility)
+const legacyKpiValidationSchema = z.object({
   branchId: z.string().min(1, "Branch ID is required"),
   period: z.enum(["month", "quarter", "year"], { 
     errorMap: () => ({ message: "Period must be 'month', 'quarter', or 'year'" }) 
@@ -440,11 +453,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Profit sharing validation (protected)
+  // Profit sharing validation (protected) - Updated for quarterly-only processing
   app.post("/api/profit-sharing/validate", async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
-      // Validate request body with Zod schema
+      // Validate request body with new quarterly-only schema
       const validationResult = profitSharingValidationSchema.safeParse(req.body);
       if (!validationResult.success) {
         return res.status(400).json({ 
@@ -456,33 +469,51 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      const { branchId, period, periodValue } = validationResult.data;
+      const { period, periodValue } = validationResult.data;
       
-      const branch = await storage.getBranch(branchId);
-      if (!branch) {
-        return res.status(404).json({ message: "Branch not found" });
+      // Validate quarter boundaries
+      const { isValid } = validateQuarterBoundaries(periodValue);
+      if (!isValid) {
+        return res.status(400).json({ 
+          message: "Invalid quarter period",
+          errors: [{ field: "periodValue", message: "Period value must be in format YYYY-Q[1-4]" }]
+        });
       }
       
-      const kpiScore = await storage.calculateBranchKpi(branchId, period, periodValue);
-      const isEligible = kpiScore >= 70;
+      // Check if profit sharing already exists for this period
+      const existingProfitSharing = await storage.getProfitSharingByPeriod(period, periodValue);
+      const alreadyProcessed = existingProfitSharing && existingProfitSharing.distributionStatus === "completed";
+      
+      // Calculate quarterly profit for validation
+      let profitData;
+      try {
+        profitData = await storage.calculateQuarterlyProfit(period, periodValue);
+      } catch (error) {
+        return res.status(400).json({ 
+          message: "Failed to calculate quarterly profit",
+          error: error instanceof Error ? error.message : 'Unknown error'
+        });
+      }
       
       const validation = {
-        branchId,
-        branchName: branch.name,
-        kpiScore,
-        threshold: 70,
-        isEligible,
         period,
         periodValue,
-        message: isEligible ? 
-          `Chi nhánh ${branch.name} đủ điều kiện chia sẻ lợi nhuận (KPI: ${kpiScore}%)` :
-          `Chi nhánh ${branch.name} không đủ điều kiện chia sẻ lợi nhuận (KPI: ${kpiScore}% < 70%)`
+        isValid: true,
+        alreadyProcessed,
+        profitData,
+        profitSharePool: profitData.profit * 0.49,
+        canProcess: profitData.profit > 0 && !alreadyProcessed,
+        message: alreadyProcessed ? 
+          `Profit sharing for ${periodValue} has already been processed` :
+          profitData.profit > 0 ?
+            `Ready to process profit sharing for ${periodValue} with ${(profitData.profit * 0.49).toLocaleString('vi-VN')} VND profit pool` :
+            `Cannot process profit sharing for ${periodValue}: No profit to distribute`
       };
       
       res.json(validation);
     } catch (error) {
-      console.error("Error validating profit sharing eligibility:", error);
-      res.status(500).json({ message: "Failed to validate profit sharing eligibility" });
+      console.error("Error validating profit sharing:", error);
+      res.status(500).json({ message: "Failed to validate profit sharing" });
     }
   });
 
@@ -777,6 +808,218 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Failed to process commission payments";
       res.status(500).json({ message: errorMessage });
+    }
+  });
+
+  // Profit sharing routes
+  // Get all profit sharings
+  app.get("/api/profit-sharings", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const profitSharings = await storage.getProfitSharings();
+      res.json(profitSharings);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch profit sharings" });
+    }
+  });
+
+  // Get profit sharing by period
+  app.get("/api/profit-sharings/period/:period/:periodValue", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { period, periodValue } = req.params;
+      const profitSharing = await storage.getProfitSharingByPeriod(period, periodValue);
+      
+      if (!profitSharing) {
+        return res.status(404).json({ message: "Profit sharing not found for this period" });
+      }
+      
+      res.json(profitSharing);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch profit sharing" });
+    }
+  });
+
+  // Calculate quarterly profit
+  app.get("/api/profit-sharings/calculate/:period/:periodValue", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { period, periodValue } = req.params;
+      const profitData = await storage.calculateQuarterlyProfit(period, periodValue);
+      
+      res.json({
+        period,
+        periodValue,
+        ...profitData,
+        profitSharePool: profitData.profit * 0.49
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to calculate quarterly profit" });
+    }
+  });
+
+  // Process quarterly profit sharing
+  app.post("/api/profit-sharings/process", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    // Role-based access control for sensitive profit operations
+    const user = req.user as any;
+    if (!user || !["admin", "finance"].includes(user.role)) {
+      return res.status(403).json({ message: "Insufficient permissions. Admin or finance role required." });
+    }
+    
+    try {
+      // Validate request with enhanced schema
+      const validationResult = profitSharingProcessSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid request data", 
+          errors: validationResult.error.issues.map(issue => ({
+            field: issue.path.join('.'),
+            message: issue.message
+          }))
+        });
+      }
+      
+      const { period, periodValue, forceReprocess } = validationResult.data;
+      
+      console.log(`🔄 Processing profit sharing for ${periodValue} (force: ${forceReprocess})`);
+      
+      const profitSharing = await storage.processQuarterlyProfitSharing(period, periodValue, forceReprocess);
+      
+      // Get the created distributions for response
+      const distributions = await storage.getProfitDistributionsBySharing(profitSharing.id);
+      
+      res.json({
+        profitSharing,
+        distributions,
+        summary: {
+          totalProfit: parseFloat(profitSharing.netProfit || "0"),
+          profitSharePool: parseFloat(profitSharing.profitSharePool || "0"),
+          totalShares: profitSharing.totalShares,
+          profitPerShare: parseFloat(profitSharing.profitPerShare || "0"),
+          distributionsCreated: distributions.length,
+          totalDistributed: distributions.reduce((sum, d) => sum + parseFloat(d.distributionAmount || "0"), 0)
+        }
+      });
+    } catch (error: any) {
+      console.error("❌ Profit sharing processing failed:", error);
+      res.status(400).json({ 
+        message: error.message || "Failed to process quarterly profit sharing",
+        error: error.message
+      });
+    }
+  });
+
+  // Get profit distributions
+  app.get("/api/profit-distributions", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const distributions = await storage.getProfitDistributions();
+      res.json(distributions);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch profit distributions" });
+    }
+  });
+
+  // Get profit distributions by sharing ID
+  app.get("/api/profit-distributions/sharing/:profitSharingId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { profitSharingId } = req.params;
+      const distributions = await storage.getProfitDistributionsBySharing(profitSharingId);
+      res.json(distributions);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch profit distributions" });
+    }
+  });
+
+  // Mark distribution as paid
+  app.post("/api/profit-distributions/:distributionId/mark-paid", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    // Role-based access control for payment operations
+    const user = req.user as any;
+    if (!user || !["admin", "finance"].includes(user.role)) {
+      return res.status(403).json({ message: "Insufficient permissions. Admin or finance role required." });
+    }
+    
+    try {
+      const { distributionId } = req.params;
+      
+      // Validate distribution ID format
+      const validationResult = z.string().uuid().safeParse(distributionId);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid distribution ID format",
+          error: "Distribution ID must be a valid UUID"
+        });
+      }
+      
+      const distribution = await storage.markDistributionPaid(distributionId);
+      
+      res.json({
+        distribution,
+        message: `Successfully marked distribution as paid: ${parseFloat(distribution.distributionAmount || "0").toLocaleString('vi-VN')} VND`
+      });
+    } catch (error: any) {
+      console.error("❌ Failed to mark distribution as paid:", error);
+      res.status(400).json({ 
+        message: error.message || "Failed to mark distribution as paid",
+        error: error.message
+      });
+    }
+  });
+
+  // Process all distribution payments for a profit sharing
+  app.post("/api/profit-distributions/process-payments/:profitSharingId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    // Role-based access control for payment operations
+    const user = req.user as any;
+    if (!user || !["admin", "finance"].includes(user.role)) {
+      return res.status(403).json({ message: "Insufficient permissions. Admin or finance role required." });
+    }
+    
+    try {
+      const { profitSharingId } = req.params;
+      
+      // Validate profit sharing ID format
+      const validationResult = z.string().uuid().safeParse(profitSharingId);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid profit sharing ID format",
+          error: "Profit sharing ID must be a valid UUID"
+        });
+      }
+      
+      console.log(`💰 Processing all distribution payments for profit sharing: ${profitSharingId}`);
+      
+      const totalPaid = await storage.processAllDistributionPayments(profitSharingId);
+      
+      // Get updated distributions for response
+      const distributions = await storage.getProfitDistributionsBySharing(profitSharingId);
+      const paidDistributions = distributions.filter(d => d.paymentStatus === "paid");
+      
+      res.json({
+        profitSharingId,
+        totalPaid,
+        paymentsProcessed: paidDistributions.length,
+        distributionsSummary: distributions.map(d => ({
+          id: d.id,
+          staffName: d.staffName,
+          amount: parseFloat(d.distributionAmount || "0"),
+          status: d.paymentStatus,
+          paidAt: d.paidAt
+        })),
+        message: `Successfully processed ${paidDistributions.length} distribution payments totaling ${totalPaid.toLocaleString('vi-VN')} VND`
+      });
+    } catch (error: any) {
+      console.error("❌ Failed to process distribution payments:", error);
+      res.status(400).json({ 
+        message: error.message || "Failed to process distribution payments",
+        error: error.message
+      });
     }
   });
 
