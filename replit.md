@@ -5,6 +5,7 @@ This is a comprehensive business management application for "Phúc An Đường"
 # User Preferences
 
 Preferred communication style: Simple, everyday language.
+Testing approach: Skip full automated UI tests, check basic functionality only to save resource costs.
 
 # System Architecture
 
