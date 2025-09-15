@@ -41,12 +41,14 @@ const formatCurrency = (amount: string | number) => {
   return numAmount.toLocaleString("vi-VN") + " VND";
 };
 
-const formatDate = (dateString: string) => {
-  return new Date(dateString).toLocaleDateString("vi-VN");
+const formatDate = (date: string | Date) => {
+  const dateObj = typeof date === "string" ? new Date(date) : date;
+  return dateObj.toLocaleDateString("vi-VN");
 };
 
-const formatDateTime = (dateString: string) => {
-  return new Date(dateString).toLocaleString("vi-VN");
+const formatDateTime = (date: string | Date) => {
+  const dateObj = typeof date === "string" ? new Date(date) : date;
+  return dateObj.toLocaleString("vi-VN");
 };
 
 const getRoleBadgeVariant = (role: string) => {
@@ -306,7 +308,7 @@ const TransactionApproval = () => {
                 {pendingTransactions.map((transaction) => (
                   <TableRow key={transaction.id}>
                     <TableCell className="whitespace-nowrap" data-testid={`text-pending-date-${transaction.id}`}>
-                      {formatDate(transaction.date)}
+                      {transaction.date ? formatDate(transaction.date) : "-"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap" data-testid={`text-pending-type-${transaction.id}`}>
                       <Badge variant="outline">
