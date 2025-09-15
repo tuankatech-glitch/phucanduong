@@ -62,10 +62,6 @@ export interface IStorage {
   
   // KPI operations
   getKpis(): Promise<Kpi[]>;
-  createKpi(kpi: InsertKpi): Promise<Kpi>;
-  
-  // KPI operations
-  getKpis(): Promise<Kpi[]>;
   getKpisByBranch(branchId: string): Promise<Kpi[]>;
   getKpisByPeriod(period: string, periodValue: string): Promise<Kpi[]>;
   createKpi(kpi: InsertKpi): Promise<Kpi>;

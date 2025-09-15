@@ -142,16 +142,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // KPI routes
-  app.get("/api/kpis", async (req, res) => {
-    try {
-      const kpis = await storage.getKpis();
-      res.json(kpis);
-    } catch (error) {
-      res.status(500).json({ message: "Failed to fetch KPIs" });
-    }
-  });
-
   // Dashboard metrics
   app.get("/api/dashboard/metrics", async (req, res) => {
     try {
@@ -308,8 +298,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // KPI routes
+  // KPI routes (protected)
   app.get("/api/kpis", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
       const kpis = await storage.getKpis();
       res.json(kpis);
@@ -319,6 +310,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.get("/api/kpis/branch/:branchId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
       const { branchId } = req.params;
       const kpis = await storage.getKpisByBranch(branchId);
@@ -329,6 +321,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.get("/api/kpis/period/:period/:periodValue", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
       const { period, periodValue } = req.params;
       const kpis = await storage.getKpisByPeriod(period, periodValue);
@@ -338,8 +331,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Branch performance and ranking
+  // Branch performance and ranking (protected)
   app.get("/api/branches/performance", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
       const { period = "month", periodValue = "2024-11" } = req.query;
       const branches = await storage.getBranches();
@@ -371,8 +365,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // KPI alerts for underperforming branches
+  // KPI alerts for underperforming branches (protected)
   app.get("/api/kpis/alerts", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
       const { period = "month", periodValue = "2024-11" } = req.query;
       const branches = await storage.getBranches();
@@ -408,14 +403,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Create new KPI record
+  // Create new KPI record (protected)
   app.post("/api/kpis", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
       const kpiData = insertKpiSchema.parse(req.body);
       const kpi = await storage.createKpi(kpiData);
       res.status(201).json(kpi);
     } catch (error) {
       res.status(400).json({ message: "Invalid KPI data" });
+    }
+  });
+
+  // Profit sharing validation (protected)
+  app.post("/api/profit-sharing/validate", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { branchId, period = "month", periodValue = "2024-11" } = req.body;
+      
+      if (!branchId) {
+        return res.status(400).json({ message: "Branch ID is required" });
+      }
+      
+      const branch = await storage.getBranchById(branchId);
+      if (!branch) {
+        return res.status(404).json({ message: "Branch not found" });
+      }
+      
+      const kpiScore = await storage.calculateBranchKpi(branchId, period, periodValue);
+      const isEligible = kpiScore >= 70;
+      
+      const validation = {
+        branchId,
+        branchName: branch.name,
+        kpiScore,
+        threshold: 70,
+        isEligible,
+        period,
+        periodValue,
+        message: isEligible ? 
+          `Chi nhánh ${branch.name} đủ điều kiện chia sẻ lợi nhuận (KPI: ${kpiScore}%)` :
+          `Chi nhánh ${branch.name} không đủ điều kiện chia sẻ lợi nhuận (KPI: ${kpiScore}% < 70%)`
+      };
+      
+      res.json(validation);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to validate profit sharing eligibility" });
     }
   });
 
