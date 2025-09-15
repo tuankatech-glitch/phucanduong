@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
-import { insertCardSchema, insertBranchSchema, insertStaffSchema, insertTransactionSchema, insertKpiSchema } from "@shared/schema";
+import { insertCardSchema, insertBranchSchema, insertStaffSchema, insertTransactionSchema, insertKpiSchema, insertStaffKpiSchema, insertReferralSchema } from "@shared/schema";
 import { z } from "zod";
 
 // Profit sharing validation schema
@@ -468,6 +468,221 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error validating profit sharing eligibility:", error);
       res.status(500).json({ message: "Failed to validate profit sharing eligibility" });
+    }
+  });
+
+  // Staff KPI routes (protected)
+  app.get("/api/staff-kpis", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const staffKpis = await storage.getStaffKpis();
+      res.json(staffKpis);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch staff KPIs" });
+    }
+  });
+
+  app.get("/api/staff-kpis/staff/:staffId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { staffId } = req.params;
+      const staffKpis = await storage.getStaffKpisByStaff(staffId);
+      res.json(staffKpis);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch staff KPIs" });
+    }
+  });
+
+  app.get("/api/staff-kpis/period/:period/:periodValue", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { period, periodValue } = req.params;
+      const staffKpis = await storage.getStaffKpisByPeriod(period, periodValue);
+      res.json(staffKpis);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch staff KPIs for period" });
+    }
+  });
+
+  app.post("/api/staff-kpis", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const staffKpiData = insertStaffKpiSchema.parse(req.body);
+      const staffKpi = await storage.createStaffKpi(staffKpiData);
+      res.status(201).json(staffKpi);
+    } catch (error) {
+      res.status(400).json({ message: "Invalid staff KPI data" });
+    }
+  });
+
+  app.put("/api/staff-kpis/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { id } = req.params;
+      const updateData = req.body;
+      const staffKpi = await storage.updateStaffKpi(id, updateData);
+      if (!staffKpi) {
+        return res.status(404).json({ message: "Staff KPI not found" });
+      }
+      res.json(staffKpi);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update staff KPI" });
+    }
+  });
+
+  // Staff KPI calculation and share processing
+  app.get("/api/staff-kpis/calculate/:staffId/:period/:periodValue", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { staffId, period, periodValue } = req.params;
+      const points = await storage.calculateStaffKpiPoints(staffId, period, periodValue);
+      const slotsEarned = Math.floor(points / 50); // ≥50 points = 1 slot
+      const sharesEarned = slotsEarned * 50; // 1 slot = 50 shares
+      
+      res.json({
+        staffId,
+        period,
+        periodValue,
+        totalPoints: points,
+        slotsEarned,
+        sharesEarned,
+        isEligible: points >= 50
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to calculate staff KPI points" });
+    }
+  });
+
+  app.post("/api/staff-kpis/process-quarterly-shares", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { period, periodValue } = req.body;
+      
+      if (!period || !periodValue) {
+        return res.status(400).json({ message: "Period and periodValue are required" });
+      }
+      
+      await storage.processQuarterlyShares(period, periodValue);
+      res.json({ 
+        message: `Successfully processed quarterly shares for ${period} ${periodValue}`,
+        period,
+        periodValue
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to process quarterly shares" });
+    }
+  });
+
+  // Referral routes (protected)
+  app.get("/api/referrals", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const referrals = await storage.getReferrals();
+      res.json(referrals);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch referrals" });
+    }
+  });
+
+  app.get("/api/referrals/referrer/:referrerId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { referrerId } = req.params;
+      const referrals = await storage.getReferralsByReferrer(referrerId);
+      
+      // Calculate summary statistics
+      const totalReferrals = referrals.length;
+      const totalContributionValue = referrals.reduce((sum, r) => sum + parseFloat(r.contributionValue || "0"), 0);
+      const totalCommissionEarned = referrals.reduce((sum, r) => sum + parseFloat(r.commissionAmount || "0"), 0);
+      const totalCommissionPaid = referrals.reduce((sum, r) => sum + parseFloat(r.commissionPaid || "0"), 0);
+      const pendingCommission = totalCommissionEarned - totalCommissionPaid;
+      
+      res.json({
+        referrals,
+        summary: {
+          totalReferrals,
+          totalContributionValue,
+          totalCommissionEarned,
+          totalCommissionPaid,
+          pendingCommission
+        }
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch referrals by referrer" });
+    }
+  });
+
+  app.get("/api/referrals/code/:referralCode", async (req, res) => {
+    try {
+      const { referralCode } = req.params;
+      const referral = await storage.getReferralByCode(referralCode);
+      
+      if (!referral) {
+        return res.status(404).json({ message: "Referral code not found" });
+      }
+      
+      res.json(referral);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch referral by code" });
+    }
+  });
+
+  app.post("/api/referrals", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const referralData = insertReferralSchema.parse(req.body);
+      const referral = await storage.createReferral(referralData);
+      res.status(201).json(referral);
+    } catch (error) {
+      res.status(400).json({ message: "Invalid referral data" });
+    }
+  });
+
+  app.put("/api/referrals/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { id } = req.params;
+      const updateData = req.body;
+      const referral = await storage.updateReferral(id, updateData);
+      if (!referral) {
+        return res.status(404).json({ message: "Referral not found" });
+      }
+      res.json(referral);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update referral" });
+    }
+  });
+
+  // Generate referral code for staff
+  app.post("/api/referrals/generate-code", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { staffId } = req.body;
+      
+      if (!staffId) {
+        return res.status(400).json({ message: "Staff ID is required" });
+      }
+      
+      const referralCode = await storage.generateReferralCode(staffId);
+      res.json({ 
+        staffId,
+        referralCode,
+        referralUrl: `${req.protocol}://${req.get('host')}/referral/${referralCode}`
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to generate referral code" });
+    }
+  });
+
+  // Calculate referral commission
+  app.get("/api/referrals/commission/:referralId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    try {
+      const { referralId } = req.params;
+      const commission = await storage.calculateReferralCommission(referralId);
+      res.json({ referralId, commission });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to calculate referral commission" });
     }
   });
 
