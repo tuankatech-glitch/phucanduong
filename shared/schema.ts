@@ -44,6 +44,8 @@ export const branches = pgTable("branches", {
   address: text("address").notNull(),
   monthlyRevenue: decimal("monthly_revenue", { precision: 15, scale: 2 }).default("0"),
   staffCount: integer("staff_count").default(0),
+  currentKpi: decimal("current_kpi", { precision: 5, scale: 2 }).default("0"), // Current KPI percentage
+  monthlyTarget: decimal("monthly_target", { precision: 15, scale: 2 }).default("0"), // Monthly sales target
 });
 
 export const staff = pgTable("staff", {
@@ -68,11 +70,16 @@ export const transactions = pgTable("transactions", {
 export const kpis = pgTable("kpis", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   branchId: varchar("branch_id").references(() => branches.id),
-  month: integer("month").notNull(),
-  year: integer("year").notNull(),
-  revenue: decimal("revenue", { precision: 15, scale: 2 }).notNull(),
-  expenses: decimal("expenses", { precision: 15, scale: 2 }).notNull(),
-  profit: decimal("profit", { precision: 15, scale: 2 }).notNull(),
+  period: text("period").notNull(), // month, quarter, year
+  periodValue: text("period_value").notNull(), // 2024-03, 2024-Q1, 2024
+  cardSales: integer("card_sales").default(0), // Number of cards sold
+  cardSalesRevenue: decimal("card_sales_revenue", { precision: 15, scale: 2 }).default("0"),
+  revisitRate: decimal("revisit_rate", { precision: 5, scale: 2 }).default("0"), // Percentage
+  deviceRevenue: decimal("device_revenue", { precision: 15, scale: 2 }).default("0"), // Treatment device revenue
+  totalRevenue: decimal("total_revenue", { precision: 15, scale: 2 }).default("0"),
+  expenses: decimal("expenses", { precision: 15, scale: 2 }).default("0"),
+  kpiScore: decimal("kpi_score", { precision: 5, scale: 2 }).default("0"), // Overall KPI score percentage
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
 // Insert schemas
@@ -106,6 +113,7 @@ export const insertTransactionSchema = createInsertSchema(transactions).omit({
 
 export const insertKpiSchema = createInsertSchema(kpis).omit({
   id: true,
+  createdAt: true,
 });
 
 // Types
@@ -118,6 +126,9 @@ export type Card = typeof cards.$inferSelect;
 export type InsertCheckIn = z.infer<typeof insertCheckInSchema>;
 export type CheckIn = typeof checkIns.$inferSelect;
 
+export type InsertKpi = z.infer<typeof insertKpiSchema>;
+export type Kpi = typeof kpis.$inferSelect;
+
 export type InsertBranch = z.infer<typeof insertBranchSchema>;
 export type Branch = typeof branches.$inferSelect;
 
@@ -126,6 +137,3 @@ export type Staff = typeof staff.$inferSelect;
 
 export type InsertTransaction = z.infer<typeof insertTransactionSchema>;
 export type Transaction = typeof transactions.$inferSelect;
-
-export type InsertKpi = z.infer<typeof insertKpiSchema>;
-export type Kpi = typeof kpis.$inferSelect;
