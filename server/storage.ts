@@ -4,7 +4,9 @@ import {
   type Branch, type InsertBranch,
   type Staff, type InsertStaff,
   type Transaction, type InsertTransaction,
-  type Kpi, type InsertKpi
+  type Kpi, type InsertKpi,
+  type StaffKpi, type InsertStaffKpi,
+  type Referral, type InsertReferral
 } from "@shared/schema";
 import { randomUUID, scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
@@ -68,6 +70,24 @@ export interface IStorage {
   updateKpi(id: string, kpi: Partial<InsertKpi>): Promise<Kpi | undefined>;
   calculateBranchKpi(branchId: string, period: string, periodValue: string): Promise<number>;
   
+  // Staff KPI operations
+  getStaffKpis(): Promise<StaffKpi[]>;
+  getStaffKpisByStaff(staffId: string): Promise<StaffKpi[]>;
+  getStaffKpisByPeriod(period: string, periodValue: string): Promise<StaffKpi[]>;
+  createStaffKpi(staffKpi: InsertStaffKpi): Promise<StaffKpi>;
+  updateStaffKpi(id: string, staffKpi: Partial<InsertStaffKpi>): Promise<StaffKpi | undefined>;
+  calculateStaffKpiPoints(staffId: string, period: string, periodValue: string): Promise<number>;
+  processQuarterlyShares(period: string, periodValue: string): Promise<void>;
+  
+  // Referral operations
+  getReferrals(): Promise<Referral[]>;
+  getReferralsByReferrer(referrerId: string): Promise<Referral[]>;
+  getReferralByCode(referralCode: string): Promise<Referral | undefined>;
+  createReferral(referral: InsertReferral): Promise<Referral>;
+  updateReferral(id: string, referral: Partial<InsertReferral>): Promise<Referral | undefined>;
+  generateReferralCode(staffId: string): Promise<string>;
+  calculateReferralCommission(referralId: string): Promise<number>;
+  
   // Session store
   sessionStore: SessionStore;
 }
@@ -79,6 +99,8 @@ export class MemStorage implements IStorage {
   private staff: Map<string, Staff>;
   private transactions: Map<string, Transaction>;
   private kpis: Map<string, Kpi>;
+  private staffKpis: Map<string, StaffKpi>;
+  private referrals: Map<string, Referral>;
   public sessionStore: SessionStore;
 
   constructor() {
@@ -88,6 +110,8 @@ export class MemStorage implements IStorage {
     this.staff = new Map();
     this.transactions = new Map();
     this.kpis = new Map();
+    this.staffKpis = new Map();
+    this.referrals = new Map();
     this.sessionStore = new MemoryStore({
       checkPeriod: 86400000,
     });
@@ -205,6 +229,65 @@ export class MemStorage implements IStorage {
       expenses: "150000000",
       kpiScore: "68.5" // 68.5% KPI score - below 70% threshold
     });
+
+    // Create sample staff KPIs
+    const staffList = Array.from(this.staff.values());
+    if (staffList.length > 0) {
+      await this.createStaffKpi({
+        staffId: staffList[0].id,
+        period: "quarter",
+        periodValue: "2024-Q4",
+        cardSales: 12,
+        customerRetention: "78.5",
+        totalPoints: "138.5", // 12*5 + 78.5 = 138.5 points
+        slotsEarned: 2, // 138.5 / 50 = 2 slots
+        sharesAwarded: "100", // 2 * 50 shares
+        profitShareAmount: "5000000", // 5M VND profit share
+        isProcessed: false
+      });
+
+      await this.createStaffKpi({
+        staffId: staffList[1]?.id || staffList[0].id,
+        period: "quarter",
+        periodValue: "2024-Q4",
+        cardSales: 6,
+        customerRetention: "45.2",
+        totalPoints: "75.2", // 6*5 + 45.2 = 75.2 points
+        slotsEarned: 1, // 75.2 / 50 = 1 slot
+        sharesAwarded: "50", // 1 * 50 shares
+        profitShareAmount: "2500000", // 2.5M VND profit share
+        isProcessed: false
+      });
+    }
+
+    // Create sample referrals
+    if (staffList.length > 0) {
+      const referralCode1 = await this.generateReferralCode(staffList[0].id);
+      await this.createReferral({
+        referrerId: staffList[0].id,
+        referredUserId: null, // Not yet assigned
+        referralCode: referralCode1,
+        firstTransactionId: null,
+        contributionValue: "25000000", // 25M VND first transaction
+        commissionRate: "8.0",
+        commissionAmount: "2000000", // 8% of 25M = 2M VND
+        commissionPaid: "0",
+        status: "pending"
+      });
+
+      const referralCode2 = await this.generateReferralCode(staffList[1]?.id || staffList[0].id);
+      await this.createReferral({
+        referrerId: staffList[1]?.id || staffList[0].id,
+        referredUserId: null,
+        referralCode: referralCode2,
+        firstTransactionId: null,
+        contributionValue: "15000000", // 15M VND first transaction
+        commissionRate: "8.0",
+        commissionAmount: "1200000", // 8% of 15M = 1.2M VND
+        commissionPaid: "1200000", // Already paid
+        status: "paid"
+      });
+    }
   }
 
   // User operations
@@ -430,6 +513,159 @@ export class MemStorage implements IStorage {
     const deviceScore = Math.min(100, (deviceRevenue / (target * 0.3)) * 100); // 30% of target for devices
     
     return Math.round((revenueScore * 0.4) + (revisitScore * 0.3) + (deviceScore * 0.3));
+  }
+
+  // Staff KPI operations
+  async getStaffKpis(): Promise<StaffKpi[]> {
+    return Array.from(this.staffKpis.values());
+  }
+
+  async getStaffKpisByStaff(staffId: string): Promise<StaffKpi[]> {
+    return Array.from(this.staffKpis.values()).filter(staffKpi => staffKpi.staffId === staffId);
+  }
+
+  async getStaffKpisByPeriod(period: string, periodValue: string): Promise<StaffKpi[]> {
+    return Array.from(this.staffKpis.values()).filter(
+      staffKpi => staffKpi.period === period && staffKpi.periodValue === periodValue
+    );
+  }
+
+  async createStaffKpi(insertStaffKpi: InsertStaffKpi): Promise<StaffKpi> {
+    const id = randomUUID();
+    const staffKpi: StaffKpi = {
+      ...insertStaffKpi,
+      id,
+      staffId: insertStaffKpi.staffId || null,
+      cardSales: insertStaffKpi.cardSales || 0,
+      customerRetention: insertStaffKpi.customerRetention || "0",
+      totalPoints: insertStaffKpi.totalPoints || "0",
+      slotsEarned: insertStaffKpi.slotsEarned || 0,
+      sharesAwarded: insertStaffKpi.sharesAwarded || "0",
+      profitShareAmount: insertStaffKpi.profitShareAmount || "0",
+      isProcessed: insertStaffKpi.isProcessed || false,
+      createdAt: new Date(),
+      processedAt: null
+    };
+    this.staffKpis.set(id, staffKpi);
+    return staffKpi;
+  }
+
+  async updateStaffKpi(id: string, updateData: Partial<InsertStaffKpi>): Promise<StaffKpi | undefined> {
+    const staffKpi = this.staffKpis.get(id);
+    if (!staffKpi) return undefined;
+    
+    const updatedStaffKpi = { ...staffKpi, ...updateData };
+    this.staffKpis.set(id, updatedStaffKpi);
+    return updatedStaffKpi;
+  }
+
+  async calculateStaffKpiPoints(staffId: string, period: string, periodValue: string): Promise<number> {
+    const staffKpis = await this.getStaffKpisByStaff(staffId);
+    const periodKpis = staffKpis.filter(kpi => kpi.period === period && kpi.periodValue === periodValue);
+    
+    if (periodKpis.length === 0) {
+      return 0;
+    }
+    
+    // Calculate points: each card sale = 5 points, retention rate percentage = direct points
+    const totalCardSales = periodKpis.reduce((sum, kpi) => sum + (kpi.cardSales || 0), 0);
+    const avgRetentionRate = periodKpis.reduce((sum, kpi) => sum + parseFloat(kpi.customerRetention || "0"), 0) / periodKpis.length;
+    
+    const cardSalesPoints = totalCardSales * 5; // 5 points per card sold
+    const retentionPoints = avgRetentionRate; // Direct percentage as points
+    
+    return Math.round(cardSalesPoints + retentionPoints);
+  }
+
+  async processQuarterlyShares(period: string, periodValue: string): Promise<void> {
+    const quarterlyKpis = await this.getStaffKpisByPeriod(period, periodValue);
+    
+    for (const staffKpi of quarterlyKpis) {
+      if (staffKpi.isProcessed) continue; // Skip already processed
+      
+      const totalPoints = parseFloat(staffKpi.totalPoints || "0");
+      
+      // Calculate slots: ≥50 points = 1 slot (50 shares)
+      const slotsEarned = Math.floor(totalPoints / 50);
+      const sharesAwarded = slotsEarned * 50;
+      
+      // Calculate profit share amount (49% of branch profit)
+      const profitShareAmount = sharesAwarded * 1000; // Example calculation
+      
+      await this.updateStaffKpi(staffKpi.id, {
+        slotsEarned,
+        sharesAwarded: sharesAwarded.toString(),
+        profitShareAmount: profitShareAmount.toString(),
+        isProcessed: true
+      });
+    }
+  }
+
+  // Referral operations
+  async getReferrals(): Promise<Referral[]> {
+    return Array.from(this.referrals.values());
+  }
+
+  async getReferralsByReferrer(referrerId: string): Promise<Referral[]> {
+    return Array.from(this.referrals.values()).filter(referral => referral.referrerId === referrerId);
+  }
+
+  async getReferralByCode(referralCode: string): Promise<Referral | undefined> {
+    return Array.from(this.referrals.values()).find(referral => referral.referralCode === referralCode);
+  }
+
+  async createReferral(insertReferral: InsertReferral): Promise<Referral> {
+    const id = randomUUID();
+    const referral: Referral = {
+      ...insertReferral,
+      id,
+      referrerId: insertReferral.referrerId || null,
+      referredUserId: insertReferral.referredUserId || null,
+      firstTransactionId: insertReferral.firstTransactionId || null,
+      contributionValue: insertReferral.contributionValue || "0",
+      commissionRate: insertReferral.commissionRate || "8.0",
+      commissionAmount: insertReferral.commissionAmount || "0",
+      commissionPaid: insertReferral.commissionPaid || "0",
+      status: insertReferral.status || "pending",
+      referralDate: new Date(),
+      paidDate: null
+    };
+    this.referrals.set(id, referral);
+    return referral;
+  }
+
+  async updateReferral(id: string, updateData: Partial<InsertReferral>): Promise<Referral | undefined> {
+    const referral = this.referrals.get(id);
+    if (!referral) return undefined;
+    
+    const updatedReferral = { ...referral, ...updateData };
+    this.referrals.set(id, updatedReferral);
+    return updatedReferral;
+  }
+
+  async generateReferralCode(staffId: string): Promise<string> {
+    const timestamp = Date.now();
+    const code = `REF-${staffId.slice(-6)}-${timestamp.toString().slice(-6)}`;
+    
+    // Check if code already exists and regenerate if needed
+    const existingReferral = await this.getReferralByCode(code);
+    if (existingReferral) {
+      // Recursive call with slight delay to ensure different timestamp
+      await new Promise(resolve => setTimeout(resolve, 1));
+      return this.generateReferralCode(staffId);
+    }
+    
+    return code;
+  }
+
+  async calculateReferralCommission(referralId: string): Promise<number> {
+    const referral = this.referrals.get(referralId);
+    if (!referral) return 0;
+    
+    const contributionValue = parseFloat(referral.contributionValue || "0");
+    const commissionRate = parseFloat(referral.commissionRate || "8.0") / 100;
+    
+    return Math.round(contributionValue * commissionRate);
   }
 }
 

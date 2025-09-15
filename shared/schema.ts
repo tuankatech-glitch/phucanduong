@@ -82,6 +82,37 @@ export const kpis = pgTable("kpis", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const staffKpis = pgTable("staff_kpis", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  staffId: varchar("staff_id").references(() => staff.id),
+  period: text("period").notNull(), // quarter (Q1, Q2, Q3, Q4)
+  periodValue: text("period_value").notNull(), // 2024-Q1, 2024-Q2, etc
+  cardSales: integer("card_sales").default(0), // Number of cards sold by staff
+  customerRetention: decimal("customer_retention", { precision: 5, scale: 2 }).default("0"), // Retention rate %
+  totalPoints: decimal("total_points", { precision: 8, scale: 2 }).default("0"), // KPI points earned
+  slotsEarned: integer("slots_earned").default(0), // Number of slots (1 slot = 50 shares)
+  sharesAwarded: decimal("shares_awarded", { precision: 15, scale: 2 }).default("0"), // Total shares from this period
+  profitShareAmount: decimal("profit_share_amount", { precision: 15, scale: 2 }).default("0"), // 49% profit share
+  isProcessed: boolean("is_processed").default(false), // End-of-quarter processing status
+  createdAt: timestamp("created_at").defaultNow(),
+  processedAt: timestamp("processed_at"),
+});
+
+export const referrals = pgTable("referrals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  referrerId: varchar("referrer_id").references(() => users.id), // Staff member who made referral
+  referredUserId: varchar("referred_user_id").references(() => users.id), // User who was referred
+  referralCode: text("referral_code").notNull().unique(), // Unique referral link code
+  firstTransactionId: varchar("first_transaction_id").references(() => transactions.id), // First transaction by referred user
+  contributionValue: decimal("contribution_value", { precision: 15, scale: 2 }).default("0"), // Value of first transaction
+  commissionRate: decimal("commission_rate", { precision: 5, scale: 2 }).default("8.0"), // 8% commission
+  commissionAmount: decimal("commission_amount", { precision: 15, scale: 2 }).default("0"), // Calculated commission
+  commissionPaid: decimal("commission_paid", { precision: 15, scale: 2 }).default("0"), // Amount already paid
+  status: text("status").notNull().default("pending"), // pending, paid, cancelled
+  referralDate: timestamp("referral_date").defaultNow(),
+  paidDate: timestamp("paid_date"),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -116,6 +147,18 @@ export const insertKpiSchema = createInsertSchema(kpis).omit({
   createdAt: true,
 });
 
+export const insertStaffKpiSchema = createInsertSchema(staffKpis).omit({
+  id: true,
+  createdAt: true,
+  processedAt: true,
+});
+
+export const insertReferralSchema = createInsertSchema(referrals).omit({
+  id: true,
+  referralDate: true,
+  paidDate: true,
+});
+
 // Types
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -137,3 +180,9 @@ export type Staff = typeof staff.$inferSelect;
 
 export type InsertTransaction = z.infer<typeof insertTransactionSchema>;
 export type Transaction = typeof transactions.$inferSelect;
+
+export type InsertStaffKpi = z.infer<typeof insertStaffKpiSchema>;
+export type StaffKpi = typeof staffKpis.$inferSelect;
+
+export type InsertReferral = z.infer<typeof insertReferralSchema>;
+export type Referral = typeof referrals.$inferSelect;
