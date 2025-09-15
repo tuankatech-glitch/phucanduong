@@ -10,6 +10,9 @@ import {
   type ProfitSharing, type InsertProfitSharing,
   type ProfitDistribution, type InsertProfitDistribution,
   type InvestmentPackage, type InsertInvestmentPackage,
+  type SystemConfig, type InsertSystemConfig,
+  type AuditLog, type InsertAuditLog,
+  type UserRoleUpdate, type TransactionApproval, type SystemConfigUpdate, type ReportExport,
   validateQuarterBoundaries
 } from "@shared/schema";
 import { randomUUID, scrypt, randomBytes } from "crypto";
@@ -127,6 +130,17 @@ export interface IStorage {
   rejectCashFlowTransaction(transactionId: string, approvedBy: string, reason?: string): Promise<Transaction | undefined>;
   calculateWithdrawalTax(amount: number): number;
   
+  // Admin operations
+  getAllUsers(): Promise<User[]>;
+  updateUserRole(userId: string, role: string, updatedBy: string): Promise<User | undefined>;
+  getSystemConfigs(): Promise<SystemConfig[]>;
+  getSystemConfig(configKey: string): Promise<SystemConfig | undefined>;
+  updateSystemConfig(configKey: string, configValue: string, description?: string, updatedBy?: string): Promise<SystemConfig>;
+  getAuditLogs(limit?: number): Promise<AuditLog[]>;
+  createAuditLog(auditLog: InsertAuditLog): Promise<AuditLog>;
+  getPendingTransactions(): Promise<Transaction[]>;
+  exportReportData(reportType: string, dateFrom?: string, dateTo?: string): Promise<any[]>;
+  
   // Session store
   sessionStore: SessionStore;
 }
@@ -143,6 +157,8 @@ export class MemStorage implements IStorage {
   private profitSharings: Map<string, ProfitSharing>;
   private profitDistributions: Map<string, ProfitDistribution>;
   private investmentPackages: Map<string, InvestmentPackage>;
+  private systemConfigs: Map<string, SystemConfig>;
+  private auditLogs: Map<string, AuditLog>;
   public sessionStore: SessionStore;
 
   constructor() {
@@ -157,6 +173,8 @@ export class MemStorage implements IStorage {
     this.profitSharings = new Map();
     this.profitDistributions = new Map();
     this.investmentPackages = new Map();
+    this.systemConfigs = new Map();
+    this.auditLogs = new Map();
     this.sessionStore = new MemoryStore({
       checkPeriod: 86400000,
     });
@@ -175,7 +193,10 @@ export class MemStorage implements IStorage {
       email: 'admin@phuan.com',
       password: hashedPassword,
       role: 'admin',
-      status: 'active'
+      status: 'active',
+      refCode: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
     };
     this.users.set(defaultAdmin.id, defaultAdmin);
     console.log('✅ Created default admin user: admin@phuan.com / admin123');
@@ -440,6 +461,15 @@ export class MemStorage implements IStorage {
     await this.updateStaffMember(staff2.id, { updatedAt: new Date(Date.now() - 86400000) }); // 1 day ago
     await this.updateStaffMember(staff3.id, { updatedAt: new Date(Date.now() - 172800000) }); // 2 days ago  
     await this.updateStaffMember(staff4.id, { updatedAt: new Date(Date.now() - 259200000) }); // 3 days ago
+
+    // Initialize default system configurations
+    await this.updateSystemConfig("maxout_limit_percentage", "210", "Maximum payout limit as percentage of card price", defaultAdmin.id);
+    await this.updateSystemConfig("kpi_threshold_points", "50", "Minimum KPI points required per quarter for shares", defaultAdmin.id);
+    await this.updateSystemConfig("profit_share_rate", "49", "Percentage of quarterly profit distributed to shareholders", defaultAdmin.id);
+    await this.updateSystemConfig("withdrawal_minimum", "5000000", "Minimum withdrawal amount in VND", defaultAdmin.id);
+    await this.updateSystemConfig("withdrawal_tax_rate", "10", "Tax rate percentage for withdrawals over 10M VND", defaultAdmin.id);
+    await this.updateSystemConfig("referral_commission_rate", "8", "Referral commission rate percentage", defaultAdmin.id);
+    await this.updateSystemConfig("shares_per_slot", "50", "Number of shares awarded per slot", defaultAdmin.id);
   }
 
   // User operations
@@ -455,7 +485,15 @@ export class MemStorage implements IStorage {
 
   async createUser(insertUser: InsertUser): Promise<User> {
     const id = randomUUID();
-    const user: User = { ...insertUser, id, status: insertUser.status || "active" };
+    const now = new Date();
+    const user: User = { 
+      ...insertUser, 
+      id, 
+      status: insertUser.status || "active",
+      refCode: insertUser.refCode || null,
+      createdAt: insertUser.createdAt || now,
+      updatedAt: insertUser.updatedAt || now,
+    };
     this.users.set(id, user);
     return user;
   }
@@ -1384,6 +1422,164 @@ export class MemStorage implements IStorage {
     
     console.log(`💰 Processed ${paymentsProcessed} payments totaling ${totalPaid.toLocaleString('vi-VN')} VND for ${profitSharing.periodValue}`);
     return totalPaid;
+  }
+
+  // Admin operations implementation
+  async getAllUsers(): Promise<User[]> {
+    return Array.from(this.users.values());
+  }
+
+  async updateUserRole(userId: string, role: string, updatedBy: string): Promise<User | undefined> {
+    const user = this.users.get(userId);
+    if (!user) return undefined;
+
+    const oldRole = user.role;
+    const updatedUser = { ...user, role, updatedAt: new Date() };
+    this.users.set(userId, updatedUser);
+
+    // Log the role change
+    await this.createAuditLog({
+      userId: updatedBy,
+      action: "user_role_change",
+      entityType: "user",
+      entityId: userId,
+      oldValue: JSON.stringify({ role: oldRole }),
+      newValue: JSON.stringify({ role }),
+      ipAddress: null,
+      userAgent: null,
+    });
+
+    return updatedUser;
+  }
+
+  async getSystemConfigs(): Promise<SystemConfig[]> {
+    return Array.from(this.systemConfigs.values());
+  }
+
+  async getSystemConfig(configKey: string): Promise<SystemConfig | undefined> {
+    return Array.from(this.systemConfigs.values()).find(config => config.configKey === configKey);
+  }
+
+  async updateSystemConfig(configKey: string, configValue: string, description?: string, updatedBy?: string): Promise<SystemConfig> {
+    const existingConfig = await this.getSystemConfig(configKey);
+    const id = existingConfig?.id || randomUUID();
+    const now = new Date();
+
+    const config: SystemConfig = {
+      id,
+      configKey,
+      configValue,
+      description: description || existingConfig?.description || null,
+      updatedBy: updatedBy || null,
+      updatedAt: now,
+    };
+
+    this.systemConfigs.set(id, config);
+
+    // Log the config change
+    if (updatedBy) {
+      await this.createAuditLog({
+        userId: updatedBy,
+        action: "config_update",
+        entityType: "config",
+        entityId: id,
+        oldValue: existingConfig ? JSON.stringify({ configValue: existingConfig.configValue }) : null,
+        newValue: JSON.stringify({ configValue }),
+        ipAddress: null,
+        userAgent: null,
+      });
+    }
+
+    return config;
+  }
+
+  async getAuditLogs(limit: number = 100): Promise<AuditLog[]> {
+    const logs = Array.from(this.auditLogs.values())
+      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0))
+      .slice(0, limit);
+    return logs;
+  }
+
+  async createAuditLog(auditLog: InsertAuditLog): Promise<AuditLog> {
+    const id = randomUUID();
+    const log: AuditLog = {
+      ...auditLog,
+      id,
+      userId: auditLog.userId || null,
+      entityId: auditLog.entityId || null,
+      oldValue: auditLog.oldValue || null,
+      newValue: auditLog.newValue || null,
+      ipAddress: auditLog.ipAddress || null,
+      userAgent: auditLog.userAgent || null,
+      createdAt: new Date(),
+    };
+    this.auditLogs.set(id, log);
+    return log;
+  }
+
+  async getPendingTransactions(): Promise<Transaction[]> {
+    return Array.from(this.transactions.values())
+      .filter(t => t.status === "pending")
+      .sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
+  }
+
+  async exportReportData(reportType: string, dateFrom?: string, dateTo?: string): Promise<any[]> {
+    const fromDate = dateFrom ? new Date(dateFrom) : new Date(0);
+    const toDate = dateTo ? new Date(dateTo) : new Date();
+
+    switch (reportType) {
+      case "finance":
+        return Array.from(this.transactions.values())
+          .filter(t => {
+            const transactionDate = t.date || new Date();
+            return transactionDate >= fromDate && transactionDate <= toDate;
+          })
+          .map(t => ({
+            id: t.id,
+            type: t.type,
+            amount: t.amount,
+            description: t.description,
+            status: t.status,
+            date: t.date,
+            taxAmount: t.taxAmount || "0",
+          }));
+
+      case "tax":
+        return Array.from(this.transactions.values())
+          .filter(t => {
+            const transactionDate = t.date || new Date();
+            return transactionDate >= fromDate && transactionDate <= toDate && parseFloat(t.taxAmount || "0") > 0;
+          })
+          .map(t => ({
+            id: t.id,
+            type: t.type,
+            amount: t.amount,
+            taxAmount: t.taxAmount,
+            date: t.date,
+          }));
+
+      case "transactions":
+        return Array.from(this.transactions.values())
+          .filter(t => {
+            const transactionDate = t.date || new Date();
+            return transactionDate >= fromDate && transactionDate <= toDate;
+          });
+
+      case "users":
+        return Array.from(this.users.values())
+          .map(u => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role,
+            status: u.status,
+            refCode: u.refCode,
+            createdAt: u.createdAt,
+          }));
+
+      default:
+        return [];
+    }
   }
 }
 
