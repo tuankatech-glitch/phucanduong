@@ -12,8 +12,13 @@ import {
   type InvestmentPackage, type InsertInvestmentPackage,
   type SystemConfig, type InsertSystemConfig,
   type AuditLog, type InsertAuditLog,
+  type UserBalance, type InsertUserBalance,
+  type DepositRequest, type InsertDepositRequest,
+  type UserSharesHistory, type InsertUserSharesHistory,
+  type BusinessTierConfig, type InsertBusinessTierConfig,
   type UserRoleUpdate, type TransactionApproval, type SystemConfigUpdate, type ReportExport,
-  validateQuarterBoundaries
+  type BusinessTierUpgrade, type QrCheckin, type EnhancedWithdrawal, type UserProfileUpdate,
+  validateQuarterBoundaries, determineBusinessTier, calculateShares, calculateWithdrawalTax
 } from "@shared/schema";
 import { randomUUID, scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
@@ -141,6 +146,48 @@ export interface IStorage {
   getPendingTransactions(): Promise<Transaction[]>;
   exportReportData(reportType: string, dateFrom?: string, dateTo?: string): Promise<any[]>;
   
+  // Business logic operations
+  // User balances
+  getUserBalance(userId: string): Promise<UserBalance | undefined>;
+  createUserBalance(balance: InsertUserBalance): Promise<UserBalance>;
+  updateUserBalance(userId: string, balance: Partial<InsertUserBalance>): Promise<UserBalance | undefined>;
+  addToUserBalance(userId: string, amount: number, description: string): Promise<UserBalance>;
+  
+  // Deposit requests 
+  getDepositRequests(): Promise<DepositRequest[]>;
+  getDepositRequest(id: string): Promise<DepositRequest | undefined>;
+  getUserDepositRequests(userId: string): Promise<DepositRequest[]>;
+  createDepositRequest(request: InsertDepositRequest): Promise<DepositRequest>;
+  approveDepositRequest(requestId: string, approvedBy: string): Promise<DepositRequest | undefined>;
+  rejectDepositRequest(requestId: string, approvedBy: string, reason: string): Promise<DepositRequest | undefined>;
+  
+  // User shares history
+  getUserSharesHistory(userId: string): Promise<UserSharesHistory[]>;
+  createUserSharesHistory(history: InsertUserSharesHistory): Promise<UserSharesHistory>;
+  
+  // Business tier configs
+  getBusinessTierConfigs(): Promise<BusinessTierConfig[]>;
+  getBusinessTierConfig(tierName: string): Promise<BusinessTierConfig | undefined>;
+  createBusinessTierConfig(config: InsertBusinessTierConfig): Promise<BusinessTierConfig>;
+  updateBusinessTierConfig(tierName: string, config: Partial<InsertBusinessTierConfig>): Promise<BusinessTierConfig | undefined>;
+  
+  // Business tier operations
+  upgradeUserBusinessTier(userId: string, newTier: string, investmentAmount: number): Promise<User | undefined>;
+  calculateUserShares(userId: string, amount: number): Promise<number>;
+  updateUserShares(userId: string, shareAmount: number, description: string, transactionType: string): Promise<void>;
+  checkMaxoutLimit(userId: string): Promise<{ reached: boolean; limit: number; current: number }>;
+  
+  // QR check-in operations
+  createQrCheckin(checkin: { cardId: string; sessionType: string; notes?: string }): Promise<void>;
+  updateCardSessions(cardId: string, decrement: number): Promise<Card | undefined>;
+  
+  // Enhanced withdrawal operations  
+  createWithdrawalRequest(userId: string, amount: number, description: string): Promise<Transaction>;
+  validateWithdrawalBalance(userId: string, amount: number): Promise<{ valid: boolean; availableBalance: number }>;
+  
+  // Quarterly profit sharing with maxout
+  processQuarterlyProfitSharingWithMaxout(period: string, periodValue: string, respectMaxout: boolean): Promise<ProfitSharing>;
+  
   // Session store
   sessionStore: SessionStore;
 }
@@ -159,6 +206,10 @@ export class MemStorage implements IStorage {
   private investmentPackages: Map<string, InvestmentPackage>;
   private systemConfigs: Map<string, SystemConfig>;
   private auditLogs: Map<string, AuditLog>;
+  private userBalances: Map<string, UserBalance>;
+  private depositRequests: Map<string, DepositRequest>;
+  private userSharesHistory: Map<string, UserSharesHistory>;
+  private businessTierConfigs: Map<string, BusinessTierConfig>;
   public sessionStore: SessionStore;
 
   constructor() {
@@ -175,6 +226,10 @@ export class MemStorage implements IStorage {
     this.investmentPackages = new Map();
     this.systemConfigs = new Map();
     this.auditLogs = new Map();
+    this.userBalances = new Map();
+    this.depositRequests = new Map();
+    this.userSharesHistory = new Map();
+    this.businessTierConfigs = new Map();
     this.sessionStore = new MemoryStore({
       checkPeriod: 86400000,
     });
@@ -195,6 +250,10 @@ export class MemStorage implements IStorage {
       role: 'admin',
       status: 'active',
       refCode: null,
+      businessTier: null,
+      investmentAmount: '0',
+      totalShares: '0',
+      maxoutReached: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -491,6 +550,10 @@ export class MemStorage implements IStorage {
       id, 
       status: insertUser.status || "active",
       refCode: insertUser.refCode || null,
+      businessTier: insertUser.businessTier || null,
+      investmentAmount: insertUser.investmentAmount || "0",
+      totalShares: insertUser.totalShares || "0",
+      maxoutReached: insertUser.maxoutReached || false,
       createdAt: insertUser.createdAt || now,
       updatedAt: insertUser.updatedAt || now,
     };
