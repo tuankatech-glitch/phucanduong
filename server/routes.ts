@@ -3,6 +3,16 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth } from "./auth";
 import { insertCardSchema, insertBranchSchema, insertStaffSchema, insertTransactionSchema, insertKpiSchema } from "@shared/schema";
+import { z } from "zod";
+
+// Profit sharing validation schema
+const profitSharingValidationSchema = z.object({
+  branchId: z.string().min(1, "Branch ID is required"),
+  period: z.enum(["month", "quarter", "year"], { 
+    errorMap: () => ({ message: "Period must be 'month', 'quarter', or 'year'" }) 
+  }).default("month"),
+  periodValue: z.string().min(1, "Period value is required").default("2024-11")
+});
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Setup authentication
@@ -419,13 +429,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/profit-sharing/validate", async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     try {
-      const { branchId, period = "month", periodValue = "2024-11" } = req.body;
-      
-      if (!branchId) {
-        return res.status(400).json({ message: "Branch ID is required" });
+      // Validate request body with Zod schema
+      const validationResult = profitSharingValidationSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid request data", 
+          errors: validationResult.error.issues.map(issue => ({
+            field: issue.path.join('.'),
+            message: issue.message
+          }))
+        });
       }
       
-      const branch = await storage.getBranchById(branchId);
+      const { branchId, period, periodValue } = validationResult.data;
+      
+      const branch = await storage.getBranch(branchId);
       if (!branch) {
         return res.status(404).json({ message: "Branch not found" });
       }
@@ -448,6 +466,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.json(validation);
     } catch (error) {
+      console.error("Error validating profit sharing eligibility:", error);
       res.status(500).json({ message: "Failed to validate profit sharing eligibility" });
     }
   });
