@@ -43,10 +43,10 @@ export default function AuthPage() {
                 <h1 className="fw-bold mb-0" style={{ 
                   color: "#43B0A5", 
                   fontSize: "2rem",
-                  fontWeight: "600",
-                  whiteSpace: "nowrap"
+                  fontWeight: "600"
                 }}>
-                  Đăng nhập Phúc An Đường
+                  Đăng nhập<br />
+                  Phúc An Đường
                 </h1>
               </CardHeader>
               
