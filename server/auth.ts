@@ -42,7 +42,7 @@ export function setupAuth(app: Express) {
   app.use(passport.session());
 
   passport.use(
-    new LocalStrategy(async (username, password, done) => {
+    new LocalStrategy({ usernameField: 'email' }, async (username, password, done) => {
       const user = await storage.getUserByEmail(username); // Using email as username
       if (!user || !(await comparePasswords(password, user.password))) {
         return done(null, false);
