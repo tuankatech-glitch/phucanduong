@@ -27,7 +27,7 @@ export default function AuthPage() {
     
     if (mode === "login") {
       loginMutation.mutate({
-        username: formData.email,
+        email: formData.email,
         password: formData.password,
       });
     } else if (mode === "register") {
