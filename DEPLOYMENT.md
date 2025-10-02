@@ -78,7 +78,8 @@ cd phucAnduong
 
 ### 5. Create .env File
 ```bash
-cat > .env << 'EOF'
+SESSION_SECRET=$(openssl rand -base64 32)
+cat > .env << EOF
 NODE_ENV=production
 DATABASE_URL=postgresql://postgres:PhucAn2025!@localhost:5432/phuanduong_db
 PGHOST=localhost
@@ -87,7 +88,7 @@ PGUSER=postgres
 PGPASSWORD=PhucAn2025!
 PGDATABASE=phuanduong_db
 PORT=5000
-SESSION_SECRET=$(openssl rand -base64 32)
+SESSION_SECRET=${SESSION_SECRET}
 EOF
 ```
 
@@ -111,7 +112,11 @@ npm run build
 
 ### 8. Push Database Schema
 ```bash
-npm run db:push --force
+# Push schema changes (adds new tables/columns without dropping existing data)
+npm run db:push
+
+# If this is your FIRST deployment and database is empty, you can force:
+# npm run db:push -- --force
 ```
 
 ### 9. Start with PM2

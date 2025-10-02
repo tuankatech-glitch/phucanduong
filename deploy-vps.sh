@@ -54,7 +54,8 @@ rm /tmp/deploy.tar.gz
 
 # Create .env file with VPS database credentials
 echo "🔧 Creating environment configuration..."
-cat > .env << 'EOF'
+SESSION_SECRET=$(openssl rand -base64 32)
+cat > .env << EOF
 NODE_ENV=production
 DATABASE_URL=postgresql://postgres:PhucAn2025!@localhost:5432/phuanduong_db
 PGHOST=localhost
@@ -63,7 +64,7 @@ PGUSER=postgres
 PGPASSWORD=PhucAn2025!
 PGDATABASE=phuanduong_db
 PORT=5000
-SESSION_SECRET=$(openssl rand -base64 32)
+SESSION_SECRET=${SESSION_SECRET}
 EOF
 
 # Install Node.js 20 if not present
@@ -89,7 +90,14 @@ npm run build
 
 # Push database schema
 echo "🗄️  Pushing database schema..."
-npm run db:push --force || npm run db:push
+if npm run db:push; then
+    echo "✅ Schema pushed successfully"
+else
+    echo "⚠️  Schema push failed. If this is a fresh database, you can force push with:"
+    echo "   npm run db:push -- --force"
+    echo "   WARNING: Only use --force on empty databases!"
+    exit 1
+fi
 
 # Stop existing PM2 process if running
 echo "🛑 Stopping existing process..."
