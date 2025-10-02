@@ -147,6 +147,7 @@ const UserManagement = () => {
                          user.role === "branch" ? "Chi nhánh" :
                          user.role === "staff" ? "Nhân viên" :
                          user.role === "customer" ? "Khách hàng" :
+                         user.role === "shareholder" ? "Cổ đông đồng sáng lập" :
                          user.role}
                       </Badge>
                     </TableCell>
@@ -202,7 +203,7 @@ const UserManagement = () => {
                       <SelectItem value="branch">Chi nhánh</SelectItem>
                       <SelectItem value="staff">Nhân viên</SelectItem>
                       <SelectItem value="customer">Khách hàng</SelectItem>
-                      <SelectItem value="shareholder">Cổ đông</SelectItem>
+                      <SelectItem value="shareholder">Cổ đông đồng sáng lập</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
