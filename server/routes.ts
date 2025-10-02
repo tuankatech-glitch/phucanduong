@@ -965,11 +965,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      const { period, periodValue, forceReprocess } = validationResult.data;
+      const { period, periodValue } = validationResult.data;
       
-      console.log(`🔄 Processing profit sharing for ${periodValue} (force: ${forceReprocess})`);
+      console.log(`🔄 Processing profit sharing for ${periodValue}`);
       
-      const profitSharing = await storage.processQuarterlyProfitSharing(period, periodValue, forceReprocess);
+      const profitSharing = await storage.processQuarterlyProfitSharing(period, periodValue);
       
       // Get the created distributions for response
       const distributions = await storage.getProfitDistributionsBySharing(profitSharing.id);
