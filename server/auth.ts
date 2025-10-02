@@ -34,6 +34,12 @@ export function setupAuth(app: Express) {
     resave: false,
     saveUninitialized: false,
     store: storage.sessionStore,
+    cookie: {
+      httpOnly: true,
+      secure: false, // Set to true if using HTTPS
+      sameSite: 'lax',
+      maxAge: 1000 * 60 * 60 * 24, // 24 hours
+    },
   };
 
   app.set("trust proxy", 1);
