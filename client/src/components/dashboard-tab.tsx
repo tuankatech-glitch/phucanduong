@@ -3,8 +3,8 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useEffect, useRef } from "react";
+import { getQueryFn } from "@/lib/queryClient";
 
-// Chart.js types
 declare global {
   interface Window {
     Chart: any;
@@ -28,7 +28,28 @@ interface BusinessOverview {
     roles: number;
     operations: number;
     expansion: number;
+    capitalBased: number;
+    laborBased: number;
   };
+  profitAllocationBreakdown: {
+    capital: {
+      percentage: number;
+      roles: string[];
+    };
+    labor: {
+      percentage: number;
+      roles: string[];
+    };
+  };
+  roiPredictions: Array<{
+    role: string;
+    investment: number;
+    sixMonths: number;
+    oneYear: number;
+    threeYears: number;
+    fiveYears: number;
+    fiveYearROI: number;
+  }>;
   alerts: Array<{
     type: string;
     message: string;
@@ -45,9 +66,19 @@ interface BusinessOverview {
 export default function DashboardTab() {
   const chartRef = useRef<HTMLCanvasElement>(null);
   const chartInstance = useRef<any>(null);
+  const profitChartRef = useRef<HTMLCanvasElement>(null);
+  const profitChartInstance = useRef<any>(null);
 
-  const { data: metrics, isLoading: metricsLoading } = useQuery<{totalRevenue: string, activeCards: number, branches: number, staff: number}>({
+  const { data: metrics, isLoading: metricsLoading } = useQuery<{
+    totalRevenue: string;
+    activeCards: number;
+    branches: number;
+    staff: number;
+    padToken: number;
+  } | null>({
     queryKey: ["/api/dashboard/metrics"],
+    queryFn: getQueryFn({ on401: "returnNull" }),
+    retry: false
   });
 
   const { data: businessData, isLoading: businessLoading } = useQuery<BusinessOverview>({
@@ -56,7 +87,6 @@ export default function DashboardTab() {
 
   useEffect(() => {
     if (businessData && chartRef.current && window.Chart) {
-      // Destroy existing chart
       if (chartInstance.current) {
         chartInstance.current.destroy();
       }
@@ -120,7 +150,57 @@ export default function DashboardTab() {
     };
   }, [businessData]);
 
-  // Load Chart.js dynamically
+  useEffect(() => {
+    if (businessData && profitChartRef.current && window.Chart) {
+      if (profitChartInstance.current) {
+        profitChartInstance.current.destroy();
+      }
+
+      const ctx = profitChartRef.current.getContext('2d');
+      profitChartInstance.current = new window.Chart(ctx, {
+        type: 'pie',
+        data: {
+          labels: ['Vốn (30%)', 'Công (19%)'],
+          datasets: [{
+            data: [
+              businessData.profitAllocation.capitalBased,
+              businessData.profitAllocation.laborBased
+            ],
+            backgroundColor: ['#43B0A5', '#ffc107'],
+            borderWidth: 2,
+            borderColor: '#fff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'bottom' as const,
+            },
+            title: {
+              display: true,
+              text: 'Phân bổ 49% lợi nhuận sau thuế'
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context: any) {
+                  return context.label + ': ' + context.parsed + '%';
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    return () => {
+      if (profitChartInstance.current) {
+        profitChartInstance.current.destroy();
+      }
+    };
+  }, [businessData]);
+
   useEffect(() => {
     if (!window.Chart) {
       const script = document.createElement('script');
@@ -153,9 +233,18 @@ export default function DashboardTab() {
     return 'bg-success';
   };
 
+  const padToken = metrics?.padToken ?? 0;
+  const padValuePredictions = {
+    sixMonths: padToken * 12000,
+    oneYear: padToken * 15000,
+    threeYears: padToken * 25000,
+    fiveYears: padToken * 40000
+  };
+
+  const hasMetrics = metrics !== undefined;
+
   return (
     <div>
-      {/* Alerts Section */}
       {businessData?.alerts && businessData.alerts.length > 0 && (
         <div className="row mb-4">
           <div className="col-12">
@@ -175,7 +264,6 @@ export default function DashboardTab() {
         </div>
       )}
 
-      {/* Key Metrics Cards */}
       <div className="row mb-4">
         <div className="col-12 col-md-6 col-xl-3">
           <div className="metric-card">
@@ -203,8 +291,73 @@ export default function DashboardTab() {
         </div>
       </div>
 
+      <div className="row mb-4">
+        <div className="col-12">
+          <Card>
+            <CardHeader>
+              <h5 className="mb-0">
+                <i className="bi bi-coin me-2" style={{ color: '#43B0A5' }}></i>
+                PAD Token & Dự đoán giá trị
+              </h5>
+            </CardHeader>
+            <CardContent>
+              <div className="row">
+                <div className="col-12 col-md-6 col-lg-3 mb-3">
+                  <div className="text-center p-3 rounded" style={{ backgroundColor: '#f8f9fa' }}>
+                    <div className="display-6 fw-bold" style={{ color: '#43B0A5' }} data-testid="pad-token-amount">
+                      {padToken.toLocaleString('vi-VN')}
+                    </div>
+                    <div className="text-muted small">PAD Token hiện tại</div>
+                    <div className="text-muted small mt-1">
+                      (100 PAD = 1 triệu VNĐ)
+                    </div>
+                  </div>
+                </div>
+                <div className="col-12 col-md-6 col-lg-3 mb-3">
+                  <div className="text-center p-3 rounded" style={{ backgroundColor: '#e8f5f3' }}>
+                    <div className="h4 fw-bold" data-testid="pad-value-6months">
+                      {padValuePredictions.sixMonths.toLocaleString('vi-VN')} ₫
+                    </div>
+                    <div className="text-muted small">Dự đoán 6 tháng</div>
+                    <div className="badge bg-success mt-1">12.000₫/PAD</div>
+                  </div>
+                </div>
+                <div className="col-12 col-md-6 col-lg-3 mb-3">
+                  <div className="text-center p-3 rounded" style={{ backgroundColor: '#e8f5f3' }}>
+                    <div className="h4 fw-bold" data-testid="pad-value-1year">
+                      {padValuePredictions.oneYear.toLocaleString('vi-VN')} ₫
+                    </div>
+                    <div className="text-muted small">Dự đoán 1 năm</div>
+                    <div className="badge bg-info mt-1">15.000₫/PAD</div>
+                  </div>
+                </div>
+                <div className="col-12 col-md-6 col-lg-3 mb-3">
+                  <div className="text-center p-3 rounded" style={{ backgroundColor: '#fff3cd' }}>
+                    <div className="h4 fw-bold" data-testid="pad-value-3years">
+                      {padValuePredictions.threeYears.toLocaleString('vi-VN')} ₫
+                    </div>
+                    <div className="text-muted small">Dự đoán 3 năm</div>
+                    <div className="badge bg-warning mt-1">25.000₫/PAD</div>
+                  </div>
+                </div>
+              </div>
+              <div className="row mt-2">
+                <div className="col-12">
+                  <div className="text-center p-4 rounded" style={{ backgroundColor: '#fff0f0', border: '2px solid #dc3545' }}>
+                    <div className="display-5 fw-bold text-danger" data-testid="pad-value-5years">
+                      {padValuePredictions.fiveYears.toLocaleString('vi-VN')} ₫
+                    </div>
+                    <div className="text-muted">Dự đoán 5 năm</div>
+                    <div className="badge bg-danger mt-2">40.000₫/PAD</div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
       <div className="row">
-        {/* Financial Chart */}
         <div className="col-12 col-xl-8 mb-4">
           <Card>
             <CardHeader>
@@ -218,27 +371,90 @@ export default function DashboardTab() {
           </Card>
         </div>
 
-        {/* Profit Allocation */}
         <div className="col-12 col-xl-4 mb-4">
           <Card>
             <CardHeader>
-              <h5 className="mb-0">Phân bổ lợi nhuận</h5>
+              <h5 className="mb-0">Phân bổ lợi nhuận 49%</h5>
             </CardHeader>
             <CardContent>
-              <div className="text-center mb-3">
-                <div className="display-4 fw-bold" style={{ color: '#43B0A5' }} data-testid="profit-allocation-roles">
-                  {businessData?.profitAllocation.roles}%
-                </div>
-                <div className="text-muted">Phân bổ cho vai trò</div>
+              <div className="chart-container" style={{ position: "relative", height: "300px" }}>
+                <canvas ref={profitChartRef} data-testid="profit-allocation-chart"></canvas>
               </div>
               <hr />
-              <div className="d-flex justify-content-between mb-2">
-                <span>Vận hành:</span>
-                <span className="fw-bold">{businessData?.profitAllocation.operations}%</span>
+              <div className="mt-3">
+                <div className="mb-3">
+                  <div className="d-flex align-items-center mb-2">
+                    <div className="badge" style={{ backgroundColor: '#43B0A5', width: '12px', height: '12px', marginRight: '8px' }}></div>
+                    <strong>Vốn (30%)</strong>
+                  </div>
+                  <div className="text-muted small ps-4">
+                    {businessData?.profitAllocationBreakdown.capital.roles.join(', ')}
+                  </div>
+                </div>
+                <div>
+                  <div className="d-flex align-items-center mb-2">
+                    <div className="badge" style={{ backgroundColor: '#ffc107', width: '12px', height: '12px', marginRight: '8px' }}></div>
+                    <strong>Công (19%)</strong>
+                  </div>
+                  <div className="text-muted small ps-4">
+                    {businessData?.profitAllocationBreakdown.labor.roles.join(', ')}
+                  </div>
+                </div>
               </div>
-              <div className="d-flex justify-content-between">
-                <span>Mở rộng:</span>
-                <span className="fw-bold">{businessData?.profitAllocation.expansion}%</span>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <div className="row mb-4">
+        <div className="col-12">
+          <Card>
+            <CardHeader>
+              <h5 className="mb-0">
+                <i className="bi bi-graph-up-arrow me-2"></i>
+                Dự đoán ROI theo vai trò
+              </h5>
+            </CardHeader>
+            <CardContent>
+              <div className="table-responsive">
+                <table className="table table-hover" data-testid="roi-predictions-table">
+                  <thead>
+                    <tr>
+                      <th>Vai trò</th>
+                      <th className="text-end">Đầu tư (triệu)</th>
+                      <th className="text-end">6 tháng</th>
+                      <th className="text-end">1 năm</th>
+                      <th className="text-end">3 năm</th>
+                      <th className="text-end">5 năm</th>
+                      <th className="text-end">ROI 5 năm</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {businessData?.roiPredictions.map((prediction, index) => (
+                      <tr key={index} data-testid={`roi-row-${index}`}>
+                        <td className="fw-semibold">{prediction.role}</td>
+                        <td className="text-end">{prediction.investment.toLocaleString('vi-VN')}</td>
+                        <td className="text-end">{prediction.sixMonths.toLocaleString('vi-VN')}₫</td>
+                        <td className="text-end">{prediction.oneYear.toLocaleString('vi-VN')}₫</td>
+                        <td className="text-end">{prediction.threeYears.toLocaleString('vi-VN')}₫</td>
+                        <td className="text-end fw-bold" style={{ color: '#28a745' }}>
+                          {prediction.fiveYears.toLocaleString('vi-VN')}₫
+                        </td>
+                        <td className="text-end">
+                          <span className="badge bg-success" data-testid={`roi-percentage-${index}`}>
+                            {prediction.fiveYearROI}%
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="alert alert-info mt-3" role="alert">
+                <i className="bi bi-info-circle me-2"></i>
+                <small>
+                  Giá trị PAD Token dự đoán: 6 tháng (12.000₫), 1 năm (15.000₫), 3 năm (25.000₫), 5 năm (40.000₫)
+                </small>
               </div>
             </CardContent>
           </Card>
@@ -246,7 +462,6 @@ export default function DashboardTab() {
       </div>
 
       <div className="row">
-        {/* Card Maxout Status */}
         <div className="col-12 col-lg-6 mb-4">
           <Card>
             <CardHeader>
@@ -276,7 +491,6 @@ export default function DashboardTab() {
           </Card>
         </div>
 
-        {/* Top Branches Ranking */}
         <div className="col-12 col-lg-6 mb-4">
           <Card>
             <CardHeader>

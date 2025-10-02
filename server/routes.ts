@@ -193,11 +193,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .filter(t => t.type === "income")
         .reduce((sum, t) => sum + parseFloat(t.amount), 0);
 
+      // Get current user's PAD Token (if authenticated)
+      let userPadToken = 0;
+      if (req.isAuthenticated() && req.user) {
+        const currentUser = await storage.getUser((req.user as any).id);
+        userPadToken = currentUser?.padToken ? parseFloat(currentUser.padToken.toString()) : 0;
+      }
+
       const metrics = {
         totalRevenue: totalRevenue.toLocaleString('vi-VN'),
         activeCards: cards.filter(c => c.status === "active").length,
         branches: branches.length,
-        staff: staff.length
+        staff: staff.length,
+        padToken: userPadToken
       };
 
       res.json(metrics);
@@ -238,8 +246,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
         profitAllocation: {
           roles: 49,
           operations: 30,
-          expansion: 21
+          expansion: 21,
+          capitalBased: 30,
+          laborBased: 19
         },
+        profitAllocationBreakdown: {
+          capital: {
+            percentage: 30,
+            roles: ['Sáng lập', 'Thiên thần', 'Phát triển', 'Đồng hành', 'Góp tài sản', 'Khách hàng']
+          },
+          labor: {
+            percentage: 19,
+            roles: ['Sweat Equity', 'Chi nhánh đạt KPI']
+          }
+        },
+        roiPredictions: [
+          { role: 'Sáng lập', investment: 300, sixMonths: 12000, oneYear: 15000, threeYears: 25000, fiveYears: 40000, fiveYearROI: 597 },
+          { role: 'Thiên thần', investment: 150, sixMonths: 12000, oneYear: 15000, threeYears: 25000, fiveYears: 40000, fiveYearROI: 500 },
+          { role: 'Phát triển', investment: 100, sixMonths: 12000, oneYear: 15000, threeYears: 25000, fiveYears: 40000, fiveYearROI: 400 },
+          { role: 'Đồng hành', investment: 50, sixMonths: 12000, oneYear: 15000, threeYears: 25000, fiveYears: 40000, fiveYearROI: 380 },
+          { role: 'Góp tài sản', investment: 200, sixMonths: 12000, oneYear: 15000, threeYears: 25000, fiveYears: 40000, fiveYearROI: 450 }
+        ],
         alerts: [
           { type: 'danger', message: 'Chi nhánh Quận 3 có KPI thấp (65%)', severity: 'high' },
           { type: 'warning', message: 'Thẻ VIP Gold sắp đạt giới hạn (85%)', severity: 'medium' }
