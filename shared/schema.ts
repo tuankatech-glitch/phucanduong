@@ -60,9 +60,12 @@ export const cards = pgTable("cards", {
   status: text("status").notNull().default("active"), // active, inactive, shared, near_maxout, stopped
   price: decimal("price", { precision: 15, scale: 2 }).notNull(), // Card price in VND
   remainingSessions: integer("remaining_sessions").default(0),
+  consultationSessions: integer("consultation_sessions").default(12), // 12-24 lượt tư vấn sức khỏe/2 năm
   shareHistory: text("share_history").default(""), // JSON string of share records
   connectionCommission: decimal("connection_commission", { precision: 5, scale: 2 }).default("8.0"), // 8%
   vipSupport: decimal("vip_support", { precision: 5, scale: 2 }).default("5.0"), // 5%
+  profitSharePercentage: decimal("profit_share_percentage", { precision: 5, scale: 2 }).default("49.0"), // 49% lợi tức sau thuế
+  padToken: decimal("pad_token", { precision: 15, scale: 2 }).default("0"), // PAD Token (100 PAD = 1 triệu VNĐ)
   currentShares: decimal("current_shares", { precision: 15, scale: 2 }).default("0"), // Current share value
   maxoutLimit: decimal("maxout_limit", { precision: 15, scale: 2 }).default("0"), // 210% of card price
   issuedDate: timestamp("issued_date").defaultNow(),

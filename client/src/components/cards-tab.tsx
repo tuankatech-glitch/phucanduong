@@ -29,6 +29,9 @@ interface CardBenefits {
   status: string;
   connectionCommission: number;
   vipSupport: number;
+  profitSharePercentage: number;
+  padToken: number;
+  consultationSessions: number;
   isNearMaxout: boolean;
 }
 
@@ -470,34 +473,72 @@ export default function CardsTab() {
                 </div>
               </CardHeader>
               <CardContent>
+                <div className="row mb-4">
+                  <div className="col-12">
+                    <div className="text-center p-4 rounded" style={{ backgroundColor: '#e8f5f3', border: '2px solid #43B0A5' }}>
+                      <h6 className="text-muted mb-2">
+                        <i className="bi bi-coin me-2"></i>
+                        PAD Token
+                      </h6>
+                      <div className="display-5 fw-bold" style={{ color: '#43B0A5' }} data-testid="card-pad-token">
+                        {cardBenefits.padToken.toLocaleString('vi-VN')} PAD
+                      </div>
+                      <small className="text-muted">
+                        Giá trị: {(cardBenefits.padToken / 100).toLocaleString('vi-VN')} triệu VNĐ
+                      </small>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="row">
-                  <div className="col-12 col-md-4 mb-3">
+                  <div className="col-12 col-md-3 mb-3">
                     <div className="text-center p-3 bg-light rounded">
-                      <h6 className="text-primary">Hoa hồng kết nối</h6>
+                      <h6 className="text-primary">Kết nối</h6>
                       <div className="display-6 fw-bold">{cardBenefits.connectionCommission}%</div>
                     </div>
                   </div>
-                  <div className="col-12 col-md-4 mb-3">
+                  <div className="col-12 col-md-3 mb-3">
                     <div className="text-center p-3 bg-light rounded">
-                      <h6 className="text-success">Hỗ trợ VIP</h6>
+                      <h6 className="text-success">VIP</h6>
                       <div className="display-6 fw-bold">{cardBenefits.vipSupport}%</div>
                     </div>
                   </div>
-                  <div className="col-12 col-md-4 mb-3">
+                  <div className="col-12 col-md-3 mb-3">
                     <div className="text-center p-3 bg-light rounded">
-                      <h6 className="text-warning">Tỷ lệ Maxout</h6>
+                      <h6 className="text-info">Lợi tức</h6>
+                      <div className="display-6 fw-bold">{cardBenefits.profitSharePercentage}%</div>
+                    </div>
+                  </div>
+                  <div className="col-12 col-md-3 mb-3">
+                    <div className="text-center p-3 bg-light rounded">
+                      <h6 className="text-warning">Maxout</h6>
                       <div className="display-6 fw-bold">{cardBenefits.maxoutPercentage.toFixed(1)}%</div>
                     </div>
                   </div>
                 </div>
                 
                 <div className="mt-3">
-                  <h6>Chi tiết:</h6>
+                  <h6>
+                    <i className="bi bi-heart-pulse me-2"></i>
+                    Dịch vụ tư vấn sức khỏe
+                  </h6>
+                  <div className="alert alert-info" role="alert">
+                    <strong>{cardBenefits.consultationSessions} lượt</strong> tư vấn sức khỏe miễn phí trong 2 năm
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <h6>Chi tiết quyền lợi:</h6>
                   <ul className="list-unstyled">
-                    <li>💰 Giá trị thẻ: {(cardBenefits.price / 1000000).toLocaleString('vi-VN')}M VND</li>
+                    <li>💰 Giá trị thẻ: {(cardBenefits.price / 1000000).toLocaleString('vi-VN')}M VNĐ</li>
+                    <li>🪙 PAD Token: {cardBenefits.padToken.toLocaleString('vi-VN')} PAD (100 PAD = 1 triệu VNĐ)</li>
                     <li>📈 Cổ phần hiện tại: {cardBenefits.currentShares.toLocaleString('vi-VN')}</li>
-                    <li>🎯 Giới hạn Maxout: {(cardBenefits.maxoutLimit / 1000000).toLocaleString('vi-VN')}M VND</li>
-                    <li>🔄 Quy tắc: 1M VND = 1 Cổ phần, Maxout tại 210% giá trị thẻ</li>
+                    <li>🎯 Giới hạn Maxout: {(cardBenefits.maxoutLimit / 1000000).toLocaleString('vi-VN')}M VNĐ</li>
+                    <li>🔗 Hoa hồng kết nối: {cardBenefits.connectionCommission}%</li>
+                    <li>👑 Hỗ trợ VIP: {cardBenefits.vipSupport}%</li>
+                    <li>💸 Chia sẻ lợi nhuận sau thuế: {cardBenefits.profitSharePercentage}%</li>
+                    <li>🏥 Tư vấn sức khỏe: {cardBenefits.consultationSessions} lượt/2 năm</li>
+                    <li>🔄 Quy tắc: 1M VNĐ = 1 Cổ phần, Maxout tại 210% giá trị thẻ</li>
                   </ul>
                 </div>
               </CardContent>

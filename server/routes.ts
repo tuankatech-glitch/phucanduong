@@ -44,9 +44,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/cards", async (req, res) => {
     try {
       const cardData = insertCardSchema.parse(req.body);
-      const card = await storage.createCard(cardData);
+      
+      // Tính PAD Token (100 PAD = 1 triệu VNĐ)
+      const price = parseFloat(cardData.price);
+      const padToken = (price / 1000000) * 100; // VNĐ to triệu, then * 100
+      
+      // Set consultation sessions dựa trên loại thẻ
+      const consultationSessionsMap: Record<string, number> = {
+        "Standard": 12,
+        "Silver": 15,
+        "Gold": 18,
+        "Platinum": 21,
+        "Diamond": 24
+      };
+      const consultationSessions = consultationSessionsMap[cardData.cardType] || 12;
+      
+      // Enrich card data với PAD Token và consultation sessions
+      const enrichedCardData = {
+        ...cardData,
+        padToken: padToken.toString(),
+        consultationSessions
+      };
+      
+      const card = await storage.createCard(enrichedCardData);
+      
+      // Auto-upgrade role nếu user đã xác thực
+      if (req.isAuthenticated() && req.user && card.ownerId) {
+        const userId = card.ownerId;
+        
+        // Tính tổng giá trị góp từ thẻ
+        const userCards = await storage.getCards();
+        const totalCardValue = userCards
+          .filter(c => c.ownerId === userId)
+          .reduce((sum, c) => sum + parseFloat(c.price), 0);
+        
+        // Nếu tổng > 101 triệu, auto-upgrade từ Khách hàng → Thiên thần
+        if (totalCardValue > 101000000) {
+          const user = await storage.getUser(userId);
+          if (user && user.role === "customer") {
+            await storage.updateUser(userId, { role: "shareholder" });
+            console.log(`✅ Auto-upgraded user ${user.email} from customer to shareholder (total cards: ${(totalCardValue/1000000).toFixed(1)}M VNĐ)`);
+          }
+        }
+      }
+      
       res.status(201).json(card);
     } catch (error) {
+      console.error("Card creation error:", error);
       res.status(400).json({ message: "Invalid card data" });
     }
   });
@@ -354,6 +398,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         status: status,
         connectionCommission: parseFloat(card.connectionCommission || "8"),
         vipSupport: parseFloat(card.vipSupport || "5"),
+        profitSharePercentage: parseFloat(card.profitSharePercentage || "49"),
+        padToken: parseFloat(card.padToken || "0"),
+        consultationSessions: card.consultationSessions || 12,
         isNearMaxout: shareValue >= maxoutLimit * 0.9
       };
       
