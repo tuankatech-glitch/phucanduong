@@ -14,9 +14,41 @@ export const users = pgTable("users", {
   businessTier: text("business_tier"), // founder, angel, branch, card_customer, staff, affiliate
   investmentAmount: decimal("investment_amount", { precision: 15, scale: 2 }).default("0"), // Total investment for tier determination
   totalShares: decimal("total_shares", { precision: 15, scale: 2 }).default("0"), // Current shares owned
+  padToken: decimal("pad_token", { precision: 15, scale: 2 }).default("0"), // PAD Token balance (100 PAD = 1M VND)
   maxoutReached: boolean("maxout_reached").default(false), // Whether user reached maxout limit
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const roles = pgTable("roles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(), // sang_lap, thien_than, phat_trien, dong_hanh, khach_hang, gop_tai_san, sweat_equity
+  displayName: text("display_name").notNull(), // Sáng lập, Thiên thần, Phát triển, Đồng hành, Khách hàng, Góp tài sản, Sweat Equity
+  description: text("description"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const userRoles = pgTable("user_roles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  roleId: varchar("role_id").references(() => roles.id).notNull(),
+  assignedAt: timestamp("assigned_at").defaultNow(),
+});
+
+export const assetContributions = pgTable("asset_contributions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  assetName: text("asset_name").notNull(), // Tên tài sản
+  assetDescription: text("asset_description"), // Mô tả chi tiết
+  valuationAmount: decimal("valuation_amount", { precision: 15, scale: 2 }).notNull(), // Giá trị định giá VND
+  padTokenAmount: decimal("pad_token_amount", { precision: 15, scale: 2 }).notNull(), // Số PAD Token tương ứng
+  contractDocumentPath: text("contract_document_path"), // Link hợp đồng/tài liệu
+  status: text("status").notNull().default("pending"), // pending, approved, rejected
+  approvedBy: varchar("approved_by").references(() => users.id),
+  approvedAt: timestamp("approved_at"),
+  rejectionReason: text("rejection_reason"),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const cards = pgTable("cards", {
@@ -71,6 +103,8 @@ export const transactions = pgTable("transactions", {
   type: text("type").notNull(), // income, expense, deposit, invest, withdraw, share_distribution
   amount: decimal("amount", { precision: 15, scale: 2 }).notNull(),
   description: text("description").notNull(),
+  contributionType: text("contribution_type"), // cash (tiền mặt), asset (tài sản), effort (công sức), card (thẻ)
+  padTokenAmount: decimal("pad_token_amount", { precision: 15, scale: 2 }).default("0"), // Số PAD Token tương ứng
   branchId: varchar("branch_id").references(() => branches.id),
   cardId: varchar("card_id").references(() => cards.id),
   userId: varchar("user_id").references(() => users.id), // User who made the transaction
@@ -167,8 +201,10 @@ export const profitDistribution = pgTable("profit_distribution", {
   profitSharingId: varchar("profit_sharing_id").references(() => profitSharing.id),
   staffId: varchar("staff_id").references(() => staff.id),
   staffName: text("staff_name").notNull(), // Cache staff name for records
+  distributionType: text("distribution_type").notNull().default("capital"), // capital (30% vốn - góp vốn/tài sản/thẻ), labor (19% công - KPI/chi nhánh)
   sharesOwned: integer("shares_owned").default(0), // Shares owned at distribution time
   distributionAmount: decimal("distribution_amount", { precision: 15, scale: 2 }).default("0"), // Amount distributed
+  padTokenAmount: decimal("pad_token_amount", { precision: 15, scale: 2 }).default("0"), // PAD Token phân phối
   paymentStatus: text("payment_status").notNull().default("pending"), // pending, paid, cancelled
   paidAt: timestamp("paid_at"),
   createdAt: timestamp("created_at").defaultNow(),
@@ -347,6 +383,22 @@ export const insertBusinessTierConfigSchema = createInsertSchema(businessTierCon
   updatedAt: true,
 });
 
+export const insertRoleSchema = createInsertSchema(roles).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertUserRoleSchema = createInsertSchema(userRoles).omit({
+  id: true,
+  assignedAt: true,
+});
+
+export const insertAssetContributionSchema = createInsertSchema(assetContributions).omit({
+  id: true,
+  createdAt: true,
+  approvedAt: true,
+});
+
 // Quarterly validation schemas for profit sharing
 export const quarterlyPeriodSchema = z.string().regex(
   /^\d{4}-Q[1-4]$/,
@@ -449,6 +501,15 @@ export type UserSharesHistory = typeof userSharesHistory.$inferSelect;
 
 export type InsertBusinessTierConfig = z.infer<typeof insertBusinessTierConfigSchema>;
 export type BusinessTierConfig = typeof businessTierConfigs.$inferSelect;
+
+export type InsertRole = z.infer<typeof insertRoleSchema>;
+export type Role = typeof roles.$inferSelect;
+
+export type InsertUserRole = z.infer<typeof insertUserRoleSchema>;
+export type UserRole = typeof userRoles.$inferSelect;
+
+export type InsertAssetContribution = z.infer<typeof insertAssetContributionSchema>;
+export type AssetContribution = typeof assetContributions.$inferSelect;
 
 // Cash flow validation schemas
 export const cashFlowTransactionSchema = z.object({

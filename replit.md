@@ -31,6 +31,13 @@ Testing approach: Skip full automated UI tests, check basic functionality only t
 - **Session Store**: PostgreSQL-backed session storage using connect-pg-simple
 - **Schema Management**: Drizzle Kit for database migrations and schema synchronization
 
+### Recent Database Enhancements (January 2025)
+- **PAD Token System**: Added `pad_token` field to users table (100 PAD = 1 triệu VNĐ) for digital asset tracking
+- **Multi-Role Support**: New `roles` and `user_roles` tables enabling users to have multiple roles simultaneously (Sáng lập, Thiên thần, Phát triển, Đồng hành, Khách hàng, Góp tài sản, Sweat Equity)
+- **Asset Contributions**: New `asset_contributions` table for tracking non-cash investments with valuation, PAD tokens, and contract documents
+- **Enhanced Transactions**: Added `contribution_type` (cash/asset/effort/card) and `pad_token_amount` fields to transactions table
+- **Profit Distribution Types**: Enhanced `profit_distribution` with `distribution_type` to differentiate between capital-based (30%) and labor-based (19%) profit sharing
+
 ## Authentication and Authorization
 - **Strategy**: Session-based authentication with Passport.js local strategy
 - **Password Security**: Salted and hashed passwords using Node.js scrypt
