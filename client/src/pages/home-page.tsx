@@ -69,14 +69,15 @@ export default function HomePage() {
             return (
               <li className="nav-item" role="presentation" key={tab.id}>
                 <button
-                  className={`nav-link ${activeTab === tab.id ? "active" : ""}`}
+                  className={`nav-link ${activeTab === tab.id ? "active" : ""} d-flex flex-column flex-md-row align-items-center`}
                   type="button"
                   role="tab"
                   onClick={() => setActiveTab(tab.id)}
                   data-testid={`tab-${tab.id}`}
+                  style={{ minWidth: 'auto', fontSize: '0.75rem' }}
                 >
-                  <IconComponent className="me-2" />
-                  <span className="d-none d-md-inline">{tab.label}</span>
+                  <IconComponent className="mb-1 mb-md-0 me-md-2" style={{ fontSize: '1.25rem' }} />
+                  <span className="d-block" style={{ fontSize: '0.7rem', lineHeight: '1' }}>{tab.label}</span>
                 </button>
               </li>
             );
