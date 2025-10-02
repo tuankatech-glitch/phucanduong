@@ -88,6 +88,7 @@ export const branches = pgTable("branches", {
   staffCount: integer("staff_count").default(0),
   currentKpi: decimal("current_kpi", { precision: 5, scale: 2 }).default("0"), // Current KPI percentage
   monthlyTarget: decimal("monthly_target", { precision: 15, scale: 2 }).default("0"), // Monthly sales target
+  padToken: decimal("pad_token", { precision: 15, scale: 2 }).default("20000"), // PAD Token (200 shares = 20,000 PAD for early franchise)
 });
 
 export const staff = pgTable("staff", {

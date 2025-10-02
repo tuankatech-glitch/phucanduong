@@ -15,6 +15,13 @@ interface BranchPerformance extends Branch {
   deviceRevenue: number;
   totalRevenue: number;
   isUnderperforming: boolean;
+  padTokenValue: number; // Parsed value for display
+  revenuePredictions: {
+    sixMonths: number;
+    oneYear: number;
+    threeYears: number;
+    fiveYears: number;
+  };
 }
 
 interface KpiAlert {
@@ -176,6 +183,130 @@ export default function BranchesTab() {
         </div>
       </div>
 
+      {/* Franchise Benefits Section */}
+      <div className="row mb-4">
+        <div className="col-12">
+          <Card className="border-primary">
+            <CardHeader className="bg-primary text-white">
+              <h5 className="mb-0 d-flex align-items-center">
+                <Trophy className="me-2" />
+                Quyền lợi Nhượng quyền sớm
+              </h5>
+            </CardHeader>
+            <CardContent className="pt-3">
+              <div className="row">
+                <div className="col-md-4 mb-3">
+                  <div className="card bg-light h-100">
+                    <div className="card-body text-center">
+                      <h3 className="text-primary fw-bold">20,000 PAD</h3>
+                      <p className="mb-1"><strong>200 phần cổ định</strong></p>
+                      <small className="text-muted">Tương đương 200 triệu VNĐ vốn góp</small>
+                    </div>
+                  </div>
+                </div>
+                <div className="col-md-8">
+                  <h6 className="fw-bold mb-3">📋 Quyền lợi bao gồm:</h6>
+                  <div className="row">
+                    <div className="col-sm-6 mb-2">
+                      <div className="d-flex align-items-start">
+                        <span className="badge bg-success me-2 mt-1">✓</span>
+                        <span>SOP vận hành chi nhánh chi tiết</span>
+                      </div>
+                    </div>
+                    <div className="col-sm-6 mb-2">
+                      <div className="d-flex align-items-start">
+                        <span className="badge bg-success me-2 mt-1">✓</span>
+                        <span>Đào tạo toàn diện cho nhân viên</span>
+                      </div>
+                    </div>
+                    <div className="col-sm-6 mb-2">
+                      <div className="d-flex align-items-start">
+                        <span className="badge bg-success me-2 mt-1">✓</span>
+                        <span>Phần mềm quản lý tích hợp</span>
+                      </div>
+                    </div>
+                    <div className="col-sm-6 mb-2">
+                      <div className="d-flex align-items-start">
+                        <span className="badge bg-success me-2 mt-1">✓</span>
+                        <span>Hỗ trợ marketing & branding</span>
+                      </div>
+                    </div>
+                    <div className="col-sm-6 mb-2">
+                      <div className="d-flex align-items-start">
+                        <span className="badge bg-success me-2 mt-1">✓</span>
+                        <span>Chia sẻ lợi nhuận 49% (với KPI ≥70%)</span>
+                      </div>
+                    </div>
+                    <div className="col-sm-6 mb-2">
+                      <div className="d-flex align-items-start">
+                        <span className="badge bg-success me-2 mt-1">✓</span>
+                        <span>Tư vấn chiến lược định kỳ</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Revenue Predictions */}
+      {branchPerformance.length > 0 && (
+        <div className="row mb-4">
+          <div className="col-12">
+            <Card>
+              <CardHeader>
+                <h5 className="mb-0 d-flex align-items-center">
+                  <GraphUp className="me-2" />
+                  Dự đoán doanh thu theo thời gian
+                </h5>
+              </CardHeader>
+              <CardContent>
+                <div className="row text-center">
+                  <div className="col-6 col-md-3 mb-3">
+                    <div className="card bg-light">
+                      <div className="card-body">
+                        <small className="text-muted d-block mb-1">6 tháng</small>
+                        <h5 className="fw-bold text-primary mb-0">{formatCurrency(branchPerformance[0]?.revenuePredictions?.sixMonths || 80000000)}</h5>
+                        <small className="text-muted">/tháng</small>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-6 col-md-3 mb-3">
+                    <div className="card bg-light">
+                      <div className="card-body">
+                        <small className="text-muted d-block mb-1">1 năm</small>
+                        <h5 className="fw-bold text-success mb-0">{formatCurrency(branchPerformance[0]?.revenuePredictions?.oneYear || 120000000)}</h5>
+                        <small className="text-muted">/tháng</small>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-6 col-md-3 mb-3">
+                    <div className="card bg-light">
+                      <div className="card-body">
+                        <small className="text-muted d-block mb-1">3 năm</small>
+                        <h5 className="fw-bold text-info mb-0">{formatCurrency(branchPerformance[0]?.revenuePredictions?.threeYears || 200000000)}</h5>
+                        <small className="text-muted">/tháng</small>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-6 col-md-3 mb-3">
+                    <div className="card bg-light">
+                      <div className="card-body">
+                        <small className="text-muted d-block mb-1">5 năm</small>
+                        <h5 className="fw-bold text-warning mb-0">{formatCurrency(branchPerformance[0]?.revenuePredictions?.fiveYears || 350000000)}</h5>
+                        <small className="text-muted">/tháng</small>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
       {/* Branch Ranking Table */}
       <div className="row">
         <div className="col-12">
@@ -194,6 +325,7 @@ export default function BranchesTab() {
                     <tr>
                       <th className="text-center">#</th>
                       <th>Chi nhánh</th>
+                      <th className="text-center">PAD Token</th>
                       <th className="text-center">KPI Score</th>
                       <th className="text-center d-none d-md-table-cell">Bán thẻ</th>
                       <th className="text-center d-none d-md-table-cell">Tái khám (%)</th>
@@ -218,6 +350,10 @@ export default function BranchesTab() {
                               </small>
                             </div>
                           </div>
+                        </td>
+                        <td className="text-center" data-testid={`pad-token-${branch.id}`}>
+                          <span className="fw-bold text-success">{(branch.padTokenValue || 20000).toLocaleString('vi-VN')}</span>
+                          <small className="text-muted d-block">PAD</small>
                         </td>
                         <td className="text-center">
                           <Badge variant={getKpiVariant(branch.kpiScore)} data-testid={`kpi-score-${branch.id}`}>
@@ -278,6 +414,10 @@ export default function BranchesTab() {
                 
                 <div className="row text-center">
                   <div className="col-6 col-sm-3 mb-2">
+                    <div className="fw-bold text-success">{(branch.padTokenValue || 20000).toLocaleString('vi-VN')}</div>
+                    <small className="text-muted">PAD Token</small>
+                  </div>
+                  <div className="col-6 col-sm-3 mb-2">
                     <div className="fw-bold text-primary">{branch.cardSales}</div>
                     <small className="text-muted">Bán thẻ</small>
                   </div>
@@ -291,7 +431,7 @@ export default function BranchesTab() {
                     <div className="fw-bold">{formatCurrency(branch.deviceRevenue)}</div>
                     <small className="text-muted">DT Thiết bị</small>
                   </div>
-                  <div className="col-6 col-sm-3 mb-2">
+                  <div className="col-12 col-sm-12 mb-2">
                     <div className="fw-bold text-primary">{formatCurrency(branch.totalRevenue)}</div>
                     <small className="text-muted">Tổng DT</small>
                   </div>

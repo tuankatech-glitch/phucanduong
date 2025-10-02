@@ -456,6 +456,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const kpis = await storage.getKpisByBranch(branch.id);
         const currentKpis = kpis.filter(k => k.period === period && k.periodValue === periodValue);
         
+        // Revenue predictions based on franchise tier
+        const revenuePredictions = {
+          sixMonths: 80000000,    // 80 triệu/tháng
+          oneYear: 120000000,     // 120 triệu/tháng
+          threeYears: 200000000,  // 200 triệu/tháng
+          fiveYears: 350000000    // 350 triệu/tháng
+        };
+        
         branchPerformance.push({
           ...branch,
           kpiScore,
@@ -464,7 +472,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             currentKpis.reduce((sum, k) => sum + parseFloat(k.revisitRate || "0"), 0) / currentKpis.length : 0,
           deviceRevenue: currentKpis.reduce((sum, k) => sum + parseFloat(k.deviceRevenue || "0"), 0),
           totalRevenue: currentKpis.reduce((sum, k) => sum + parseFloat(k.totalRevenue || "0"), 0),
-          isUnderperforming: kpiScore < 70
+          isUnderperforming: kpiScore < 70,
+          padTokenValue: parseFloat(branch.padToken || "20000"), // 200 shares = 20,000 PAD
+          revenuePredictions
         });
       }
       
